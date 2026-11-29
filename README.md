@@ -73,6 +73,8 @@ proxy settings (choose *do not erase*). The page always carries the
   browser with no build environment.
 - [docs/travel.md](docs/travel.md) — taking the set somewhere else: plan A,
   plan B and the hotspots, across both halves.
+- [docs/child-mode.md](docs/child-mode.md) — an idea for young children: a
+  cat on the main screen that is happy, angry or sad with the glucose value.
 - [docs/public-site.md](docs/public-site.md) — public networks such as a
   school: why the home setup does not belong there, and one Pi serving
   several patients' displays over its own hotspot only.

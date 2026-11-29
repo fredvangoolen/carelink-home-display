@@ -42,6 +42,12 @@ poll / configure / setup-hotspot design come from there.
 **`desktop/`** is a rewrite of `minimed-mon-pc.py`, the Tkinter version of
 the same M5 Minimed Monitor, using the firmware's rules for what to show.
 
+**`docs/img/carrot_*`**, drawings for the planned child mode
+([docs/child-mode.md](docs/child-mode.md)), are derived from Carrot in
+[Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and redrawn as
+simplified 1-bit line art in three moods. They stay under CC BY 4.0.
+
 This repository starts with a fresh history. The earlier history of both
 halves, including the upstream commits, is not in it; the credits above stand
 in for it.
