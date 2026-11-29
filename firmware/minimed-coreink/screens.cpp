@@ -1,3 +1,4 @@
+#include "faults.h"
 #include "esp_mac.h"
 #include "screens.h"
 #include <time.h>
@@ -1037,6 +1038,45 @@ static void draw_history_screen(LovyanGFX &g, const State &s, const Config &c,
   if (!shown) draw_text(g, "No polls yet", MARGIN, y, FONT_LABEL, COLOR_BLACK);
 }
 
+// The last alarms CareLink holds, newest first: per alarm a line with its
+// date, time and kind, and a line with its text (cut to fit). A pump
+// battery change raises three in a minute, so the list reads like a short
+// story rather than one cryptic code.
+static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c) {
+  g.fillScreen(COLOR_WHITE);
+  int y = draw_screen_header(g, "LAST ALARMS");
+  int lh = font_height(g, FONT_LABEL);
+  if (s.alarmHistN < 0) {
+    String lines[4];
+    int n = wrap_text(g, "The proxy sends no alarm history. Update the proxy.",
+                      PANEL_W - 2 * MARGIN, FONT_LABEL, lines, 4);
+    for (int i = 0; i < n; i++, y += lh + 2)
+      draw_text(g, lines[i].c_str(), MARGIN, y, FONT_LABEL, COLOR_BLACK);
+    return;
+  }
+  if (s.alarmHistN == 0) {
+    draw_text(g, "No alarms", MARGIN, y, FONT_LABEL, COLOR_BLACK);
+    return;
+  }
+  for (int i = 0; i < s.alarmHistN && i < ALARM_HISTORY; i++) {
+    const AlarmRec &r = s.alarmHist[i];
+    // Local wall clock already: the digits as the pump wrote them.
+    struct tm at;
+    gmtime_r(&r.local, &at);
+    char when[16];
+    snprintf(when, sizeof(when), "%02d/%02d %02d:%02d",
+             at.tm_mday, at.tm_mon + 1, at.tm_hour, at.tm_min);
+    draw_kv_row(g, y, when, FONT_LABEL, r.isAlarm ? "alarm" : "alert", FONT_LABEL,
+                COLOR_BLACK);
+    y += lh + 1;
+    char text[96];
+    fault_str(r.id, text, sizeof(text));
+    String t = fit_text(g, String(text), FONT_LABEL, PANEL_W - 2 * MARGIN);
+    draw_text(g, t.c_str(), MARGIN, y, FONT_LABEL, COLOR_BLACK);
+    y += lh + 5;
+  }
+}
+
 // After a brownout: the battery could not carry the WiFi radio. This is
 // likely the last image the board draws before it runs flat, and e-paper
 // keeps it with no power, so it has to make sense on its own for days: an
@@ -1080,6 +1120,7 @@ void draw_current_screen(LovyanGFX &g, int screen, const State &s,
     case SCREEN_CHARGE: draw_charge_screen(g, s, c);              break;
     case SCREEN_DEBUG: draw_debug_screen(g, s, c, dbg);            break;
     case SCREEN_HISTORY: draw_history_screen(g, s, c, dbg);        break;
+    case SCREEN_ALARMS: draw_alarms_screen(g, s, c);               break;
     case SCREEN_TREND: draw_trend_screen(g, s, c, trend12h);       break;
     case SCREEN_STATS: draw_stats_screen(g, s);                    break;
     case SCREEN_PUMP:  draw_pump_screen(g, s, c);                  break;

@@ -18,6 +18,7 @@
 #include "faults.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 namespace {
 
@@ -236,13 +237,30 @@ const char *HIGH_GLUCOSE_IDS[] = {"816", "817", "823"};
 
 }  // namespace
 
+// CareLink sends faultId as a plain number, "84", while the tables keep three
+// digits, "084". Seen 2026-11-29: a pump battery change showed "Unknown error
+// code 84" where the table has "Pump Battery Removed. Replace Battery" - and
+// so did every other code below 100. Pads a one- or two-digit id; anything
+// else is returned as it is.
+static const char *pad_id(const char *id, char *buf, size_t n) {
+  size_t len = strlen(id);
+  if (len == 0 || len >= 3) return id;
+  for (size_t i = 0; i < len; i++) if (id[i] < '0' || id[i] > '9') return id;
+  snprintf(buf, n, "%03d", atoi(id));
+  return buf;
+}
+
 const char *fault_canonical(const char *faultId) {
-  for (auto &e : FAULT_MAP) if (!strcmp(e.raw, faultId)) return e.canonical;
+  char b[8];
+  const char *id = pad_id(faultId, b, sizeof(b));
+  for (auto &e : FAULT_MAP) if (!strcmp(e.raw, id)) return e.canonical;
   return faultId;
 }
 
 void fault_str(const char *faultId, char *buf, size_t n) {
-  const char *canon = fault_canonical(faultId);
+  char b[8];
+  const char *id = pad_id(faultId, b, sizeof(b));
+  const char *canon = fault_canonical(id);
   for (auto &e : FAULT_TEXT) {
     if (!strcmp(e.id, canon)) { snprintf(buf, n, "%s", e.text); return; }
   }

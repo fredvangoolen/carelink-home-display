@@ -286,6 +286,45 @@ then 10 s later `low power: 4276 mV - charging, back to polling` and an
 ordinary poll. The voltage read before `M5.begin()` (4276 mV) matched
 M5Unified's (4271 mV) to 5 mV.
 
+## Alarm history and the press as a wake source (0.12)
+
+2026-11-29, on the home board on USB, a delivered set's Pi with the new proxy
+(checksum against the working tree). `nohistory` served `alarmHistory` with
+84, 58, 84, 104, 802, newest first. From the serial log, with the board
+asleep before each step:
+
+- a press on *Glucose* woke it (`press wake on screen 0`) and drew *LAST
+  ALARMS* in 55 ms; after it fell asleep, a press went back to *Glucose*
+  (`view 1` -> `view 0`);
+- an up flick from sleep woke it through the ULP (`wake 6`) and was read as
+  up, not as a press (`toggle wake: back`); down still wakes through ext1;
+- a press on *Device & Network* after 20 s asleep went straight to the debug
+  page (the case that failed before);
+- a 5 s hold on *Device & Network* from sleep opened the wipe dialog,
+  counted from the press; answered No, settings kept;
+- inside a session: presses on *Glucose* (alarms on and off), *Trend* (3 h /
+  12 h) and *Device & Network* (debug, LAST POLLS, info) as before.
+
+The first build armed the ULP next to ext0 on the up pin and the ULP never
+started: `esp_sleep_enable_ulp_wakeup()` refuses that pairing on the ESP32.
+Hence the ULP watches up and the press, and ext1 down.
+
+Not tested: the extra sleep current of the ULP (battery life), a press-wake
+on battery (the power latch), a flick shorter than the 50 ms watch period,
+a press from sleep on *Trend* (the same path as *Device & Network*).
+
+## Fault codes below 100
+
+2026-11-29: the display showed *Unknown error code 84 (12:12)* during a pump
+battery change; both proxies served `"faultId": "84"`, the table has `084`
+(*Pump Battery Removed. Replace Battery*). After the padding fix, checked
+off the board with the real lookup code of each frontend: the firmware's
+`faults.cpp` compiled on the desktop with a test `main()`, the desktop's
+`fault_text()`, and the page's `faultText()` under Node: `84`, `084` and the
+number 84 give the battery text, `6` gives *Pump Battery Out Limit*, `780`
+is unchanged, `x1` and `1234` stay *Unknown error code*. Not yet seen on a
+panel: the next real alarm with a code below 100.
+
 ## Not tested yet
 
 - **Please charge from a real brownout**: the voltage a real brownout

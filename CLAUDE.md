@@ -31,6 +31,10 @@ JSON shape is a breaking change for the other side — change both or neither.
   One field is not as CareLink sent it: when `lastSG` is a `NO_DATA_FROM_PUMP`
   entry and `sgs` has a real reading at most 10 minutes older, that reading
   is served as `lastSG` (docs/carelink-api.md, at the end).
+  One field is added: `alarmHistory`, the last 5 notifications CareLink
+  holds, newest first, `[{"faultId": "84", "dateTime": "<local>", "type":
+  "ALARM"|"ALERT"}]`, for the display's alarm screen (`ALARM_HISTORY` in
+  the proxy and in `types.h`). An older proxy leaves it out.
 - `GET /carelink/trend` — the last 3 hours for the trend screen:
   `{"end": "<local timestamp>", "step": 300, "sg": [36 values, oldest first,
   0 = none]}`, or 404. `end` is local wall clock, read like
@@ -61,7 +65,8 @@ range of the phone, the pump's banner before "No sensor data"; "No sensor
 data since HH:MM" from the upload that last carried a reading (not from
 `lastConduitUpdateServerDateTime` now, which keeps moving through a sensor
 gap), "for N days" past a day; DELIVERY_SUSPEND
-reads "Pump suspended"; the 24-hour shares used only when they add up to
+reads "Pump suspended"; `lastAlarm.faultId` padded to three digits before
+the fault-table lookup ("84" is "084"); the 24-hour shares used only when they add up to
 100 (within 2), else the last good set. Change them in all three or none.
 `docs/display-messages.md` describes the messages and their order; keep it
 in step.

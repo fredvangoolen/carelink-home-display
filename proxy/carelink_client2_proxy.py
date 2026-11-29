@@ -181,6 +181,34 @@ def on_sigterm(signum, frame):
 #################################################
 # Get only essential data from json
 #################################################
+# The display's alarm screen: the last notifications CareLink holds, newest
+# first, as "alarmHistory" in nohistory: [{"faultId": "84", "dateTime":
+# "2026-11-29T12:12:41", "type": "ALARM"}, ...]. faultId as CareLink sends
+# it (a plain number; the frontends pad it to three digits), dateTime the
+# pump's local wall clock, read like lastAlarm.dateTime. Must match
+# ALARM_HISTORY in firmware/minimed-coreink/types.h.
+ALARM_HISTORY = 5
+
+def alarm_history(patient):
+   nh = patient.get("notificationHistory")
+   if not isinstance(nh, dict):
+      return None
+   items = []
+   for key in ("activeNotifications", "clearedNotifications"):
+      for n in nh.get(key) or []:
+         if isinstance(n, dict) and n.get("faultId") is not None and n.get("dateTime"):
+            items.append({"faultId": str(n["faultId"]),
+                          "dateTime": str(n["dateTime"]),
+                          "type": str(n.get("type") or "")})
+   # The same notification can sit in both lists while it is being cleared.
+   seen, unique = set(), []
+   for n in sorted(items, key=lambda n: n["dateTime"], reverse=True):
+      k = (n["faultId"], n["dateTime"])
+      if k not in seen:
+         seen.add(k)
+         unique.append(n)
+   return unique[:ALARM_HISTORY]
+
 def get_essential_data(data):
    mydata = ""
    # CareLink answers a failed request with a body that has no patientData.
@@ -191,6 +219,9 @@ def get_essential_data(data):
       filled = last_sg_from_history(data["patientData"])
       if filled:
          mydata["lastSG"] = filled
+      hist = alarm_history(data["patientData"])
+      if hist is not None:
+         mydata["alarmHistory"] = hist
       try:
          del mydata["sgs"]
       except (KeyError,TypeError) as e:

@@ -31,6 +31,10 @@
 #include "esp_sleep.h"
 #include "esp_task_wdt.h"
 #include "esp_rom_crc.h"
+#include "driver/rtc_io.h"
+#include "soc/rtc_io_reg.h"
+#include "soc/rtc_cntl_reg.h"
+#include "esp32/ulp.h"
 #include <lwip/netdb.h>
 #include "types.h"
 #include "screens.h"
@@ -811,6 +815,25 @@ static bool fetch_pump_data(const Config &c, State &s) {
   // After sg, because the glucose-recovered checks need it.
   resolve_alarm(doc["lastAlarm"], c, s);
 
+  // The alarm screen's list, as the proxy sends it (newest first). An older
+  // proxy has no "alarmHistory": -1, and the screen says so.
+  JsonArrayConst hist = doc["alarmHistory"];
+  if (hist.isNull()) {
+    s.alarmHistN = -1;
+  } else {
+    s.alarmHistN = 0;
+    for (JsonObjectConst a : hist) {
+      if (s.alarmHistN >= ALARM_HISTORY) break;
+      const char *id = a["faultId"] | "";
+      time_t at = parse_alarm_datetime(a["dateTime"] | "");
+      if (!id[0] || !at) continue;
+      AlarmRec &r = s.alarmHist[s.alarmHistN++];
+      strlcpy(r.id, id, sizeof(r.id));
+      r.local = at;
+      r.isAlarm = !strcmp(a["type"] | "", "ALARM");
+    }
+  }
+
   s.timeInRange = doc["timeInRange"]      | -1;
   s.aboveHyper  = doc["aboveHyperLimit"]  | -1;
   s.belowHypo   = doc["belowHypoLimit"]   | -1;
@@ -1083,19 +1106,18 @@ static void compose(int screen, const State &s, const Config &c,
 
 // ---------------------------------------------------------------- toggle
 //
-// Three-position switch: G37 up, G39 down, G38 press. Both
-// directions advance a screen, which needs BOTH of the ESP32's GPIO wake
-// sources - ext0 takes a single pin, ext1 a mask, and one alone cannot cover
-// two pins that must each wake on a low level.
+// Three-position switch: G37 up, G39 down, G38 press. All three wake the
+// board: down through ext1, up and the press through the ULP (see
+// arm_ulp_wake()); ext1 alone cannot cover two pins that must each wake on
+// a low level.
 
 static const gpio_num_t BTN_UP_PIN   = GPIO_NUM_37;
 static const gpio_num_t BTN_DOWN_PIN = GPIO_NUM_39;
-// Pressing the switch in. Two uses, each on one screen: on the trend screen
-// a short press switches between 3 and 12 hours, on the info screen a long
-// hold offers the configuration wipe. Deliberately NOT armed as a wake
-// source: ext1 on this chip can only wake on ALL of its pins low, so it
-// cannot share with the down pin, and both screens are reached from an open
-// session anyway.
+// Pressing the switch in: on the main screen a short press shows the last
+// alarms, on the trend screen it switches between 3 and 12 hours, on the
+// info screen it steps through the debug pages and a long hold offers the
+// configuration wipe. The ULP co-processor watches it during deep sleep,
+// together with the up pin; see arm_ulp_wake().
 static const gpio_num_t BTN_PRESS_PIN = GPIO_NUM_38;
 
 // How long the switch must be held in on the info screen to offer the wipe.
@@ -1181,6 +1203,86 @@ static int screen_step(int screen, int dir) {
   return (screen + dir + SCREEN_COUNT) % SCREEN_COUNT;
 }
 
+// The ULP (the ESP32's tiny co-processor) watches the up direction and the
+// push during deep sleep, every ULP_WATCH_PERIOD_US: it reads both pins'
+// RTC input bits, and if either is low, stores what it read where the main
+// CPU finds it (ULP_SEEN_WORD), wakes the CPU and stops its own timer.
+//
+// Why the ULP and not ext0 for the up direction any more: on the ESP32 the
+// ULP wake cannot be combined with ext0 (esp_sleep.h; measured 2026-11-29,
+// esp_sleep_enable_ulp_wakeup() refused it), and the push needs the ULP
+// because ext1 - on the down pin - can only wake on ALL of its pins low.
+// Until 0.12 the push was no wake source at all, and only worked within 15 s
+// of a flick - never right after a scheduled poll.
+//
+// A flick or push shorter than one period can be missed; 50 ms is well
+// under a deliberate one. The rule of arm_toggle_wake() holds: a pin already
+// low is left out, or the board would wake at once, over and over.
+static const uint32_t ULP_WATCH_PERIOD_US = 50000;
+static const int      UP_RTCIO    = 1;    // GPIO37 is RTC_GPIO1 on the ESP32
+static const int      PRESS_RTCIO = 2;    // GPIO38 is RTC_GPIO2
+static const int      ULP_SEEN_WORD = 100;   // in the ULP's reserved RTC slow memory
+RTC_DATA_ATTR static int ulp_lo_bit = 0;  // the first RTC IO the program reads; kept across deep sleep
+
+static void arm_ulp_wake() {
+  const bool up_ok    = digitalRead(BTN_UP_PIN) == HIGH;
+  const bool press_ok = digitalRead(BTN_PRESS_PIN) == HIGH;
+  if (!up_ok)    Serial.printf("GPIO%d held low, not watching it\n", (int)BTN_UP_PIN);
+  if (!press_ok) Serial.printf("GPIO%d held low, not watching it\n", (int)BTN_PRESS_PIN);
+  if (!up_ok && !press_ok) return;
+  if (rtc_io_number_get(BTN_UP_PIN) != UP_RTCIO ||
+      rtc_io_number_get(BTN_PRESS_PIN) != PRESS_RTCIO) return;   // never, on this chip
+  const int lo = up_ok ? UP_RTCIO : PRESS_RTCIO;
+  const int hi = press_ok ? PRESS_RTCIO : UP_RTCIO;
+  const int all_high = (1 << (hi - lo + 1)) - 1;
+  ulp_lo_bit = lo;
+  if (up_ok) {
+    rtc_gpio_init(BTN_UP_PIN);
+    rtc_gpio_set_direction(BTN_UP_PIN, RTC_GPIO_MODE_INPUT_ONLY);
+  }
+  if (press_ok) {
+    rtc_gpio_init(BTN_PRESS_PIN);
+    rtc_gpio_set_direction(BTN_PRESS_PIN, RTC_GPIO_MODE_INPUT_ONLY);
+  }
+  RTC_SLOW_MEM[ULP_SEEN_WORD] = 0xFFFF;
+  const ulp_insn_t prog[] = {
+    I_RD_REG(RTC_GPIO_IN_REG, RTC_GPIO_IN_NEXT_S + lo, RTC_GPIO_IN_NEXT_S + hi),
+    M_BGE(1, all_high),              // all high: nothing pressed
+    I_MOVI(R1, ULP_SEEN_WORD),
+    I_ST(R0, R1, 0),                 // what was low, for the main CPU
+    I_WAKE(),
+    I_END(),                         // stop the ULP timer
+    M_LABEL(1),
+    I_HALT(),
+  };
+  size_t size = sizeof(prog) / sizeof(prog[0]);
+  esp_err_t e1 = ulp_process_macros_and_load(0, prog, &size);
+  esp_err_t e2 = ulp_set_wakeup_period(0, ULP_WATCH_PERIOD_US);
+  esp_err_t e3 = esp_sleep_enable_ulp_wakeup();
+  esp_err_t e4 = ulp_run(0);
+  if (e1 || e2 || e3 || e4)
+    Serial.printf("ulp wake: did not start (load %d, period %d, wake %d, run %d)\n",
+                  (int)e1, (int)e2, (int)e3, (int)e4);
+}
+
+// After a ULP wake: was it the push? (Otherwise the up direction.) The value
+// the program stored has one bit per watched pin from ulp_lo_bit up, 0 = low.
+static bool ulp_woke_on_press() {
+  const uint32_t seen = RTC_SLOW_MEM[ULP_SEEN_WORD] & 0xFFFF;
+  const int bit = PRESS_RTCIO - ulp_lo_bit;
+  if (bit < 0) return false;
+  return ((seen >> bit) & 1) == 0;
+}
+
+// At every boot: the ULP keeps running through a wake that was not its own
+// (timer, down flick), and the pins must go back to the digital side for
+// digitalRead() and the interrupts.
+static void stop_ulp_wake() {
+  ulp_timer_stop();
+  rtc_gpio_deinit(BTN_UP_PIN);
+  rtc_gpio_deinit(BTN_PRESS_PIN);
+}
+
 static void arm_toggle_wake() {
   // A pin that is ALREADY low must not be armed. These wake sources are
   // level-triggered, not edge-triggered, so arming a pin held down makes
@@ -1190,11 +1292,7 @@ static void arm_toggle_wake() {
   // off-centre, or a contact failed to ground, looks like. Skipping the
   // stuck pin costs that one direction until it is released; the other
   // direction and the timer keep working.
-  if (digitalRead(BTN_UP_PIN) == HIGH) {
-    esp_sleep_enable_ext0_wakeup(BTN_UP_PIN, 0);
-  } else {
-    Serial.printf("GPIO%d held low, not arming ext0\n", (int)BTN_UP_PIN);
-  }
+  // The up pin and the push: the ULP, see arm_ulp_wake().
   if (digitalRead(BTN_DOWN_PIN) == HIGH) {
     esp_sleep_enable_ext1_wakeup(1ULL << BTN_DOWN_PIN, ESP_EXT1_WAKEUP_ALL_LOW);
   } else {
@@ -1218,7 +1316,7 @@ static void arm_toggle_wake() {
 //
 // A plain struct, where MicroPython had to serialise JSON in and out of RTC
 // memory and re-hydrate it - about 120 lines that simply do not exist here.
-#define RTC_MAGIC 0x4D4D0316u   // bump when the layout changes (debug counters dropped)
+#define RTC_MAGIC 0x4D4D0317u   // bump when the layout changes (alarm history, view)
 
 struct RtcState {
   uint32_t magic;
@@ -1240,6 +1338,7 @@ struct RtcState {
   DebugStats stats;         // the debug screen's counters
   uint8_t  low_power;       // "Please charge" is up; polls wait for a charger
   uint8_t  charge_draws;    // attempts at drawing it since the brownout
+  uint8_t  view;            // the sub-view on rtc.screen's panel: alarms, 12 h, debug page
   State    snap;
 };
 
@@ -1431,6 +1530,7 @@ static void sleep_until(time_t next_poll) {
   else if (remaining > (int32_t)POLL_PERIOD_S) remaining = POLL_PERIOD_S;
 
   arm_toggle_wake();
+  arm_ulp_wake();
   // Panel down, pads latched, then sleep - the order matters; see
   // docs/coreink-micropython-notes.md.
   M5.Display.powerSaveOn();
@@ -1541,8 +1641,12 @@ static void run_wipe_dialog() {
 // Returns the screen left on display. Each press advances one screen and
 // restarts the window, so a conversation with the device never drops back to
 // sleep mid-flick.
+// woke_on_press: the session began with a push of the switch from deep
+// sleep (the ULP's wake, see arm_press_wake()), to be acted on as a short
+// press on `screen`; nothing is drawn yet. view: in, the sub-view the panel
+// shows on that screen (rtc.view); out, the one it shows when the session ends.
 static int run_toggle_session(int screen, const State &s, const Config &c,
-                              time_t session_start) {
+                              time_t session_start, bool woke_on_press, uint8_t &view) {
   install_toggle_irq();
   toggle_take();   // discard the press that woke us; already accounted for
   uint32_t deadline  = millis() + TOGGLE_AWAKE_MS;
@@ -1567,6 +1671,42 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
   // counters, 2 = the last polls. Session-only like the trend's view: every
   // arrival on the info screen starts without them.
   int debug = 0;
+  // The alarm list, shown in place of the main screen. The same rules.
+  bool alarms = false;
+
+  if (woke_on_press) {
+    // The push that woke the board is a short press on the screen the panel
+    // shows, relative to the sub-view it shows. Still held once the board is
+    // up (~1.2 s) and on the info screen: the start of the wipe hold,
+    // counted from the wake.
+    if (screen == SCREEN_TREND) trend12h = view;
+    if (screen == SCREEN_INFO)  debug = view;
+    if (screen == SCREEN_MAIN)  alarms = view;
+    bool released = wait_press_release();
+    delay(TOGGLE_DEBOUNCE_MS);
+    toggle_take();
+    int draw = screen;
+    if (!released && screen == SCREEN_INFO) {
+      holding = true;
+      press_since = 0;          // millis() starts at the wake
+      press_armed = true;
+      Serial.println("wipe: hold started from sleep");
+      if (debug) draw = debug == 1 ? SCREEN_DEBUG : SCREEN_HISTORY;
+    } else if (screen == SCREEN_TREND) {
+      trend12h = !trend12h;
+    } else if (screen == SCREEN_INFO) {
+      debug = (debug + 1) % 3;
+      if (debug) draw = debug == 1 ? SCREEN_DEBUG : SCREEN_HISTORY;
+    } else if (screen == SCREEN_MAIN) {
+      alarms = !alarms;
+      if (alarms) draw = SCREEN_ALARMS;
+    }
+    uint32_t t_draw = millis();
+    refresh_battery();
+    compose(draw, s, c, false, session_start, trend12h);
+    Serial.printf("press wake: screen %d -> view %d, redraw %u ms\n",
+                  screen, draw, (unsigned)(millis() - t_draw));
+  }
 
   while ((int32_t)(deadline - millis()) > 0 &&
          (int32_t)(hard_stop - millis()) > 0) {
@@ -1578,6 +1718,23 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
     // A short press on the trend screen: 3 hours <-> 12 hours, on the
     // release. As with the wipe hold, whatever the up/down contacts did
     // while the switch was pushed in is not a flick.
+    // A short press on the main screen: the last alarms <-> the main screen.
+    if (screen == SCREEN_MAIN && down && press_armed) {
+      delay(TOGGLE_DEBOUNCE_MS);
+      if (!press_down()) continue;   // a bounce, not a press
+      bool released = wait_press_release();
+      delay(TOGGLE_DEBOUNCE_MS);
+      toggle_take();
+      press_armed = false;
+      alarms = !alarms;
+      uint32_t t_draw = millis();
+      refresh_battery();
+      compose(alarms ? SCREEN_ALARMS : SCREEN_MAIN, s, c, false, session_start);
+      Serial.printf("toggle: press -> %s, redraw %u ms%s\n", alarms ? "alarms" : "main",
+                    (unsigned)(millis() - t_draw), released ? "" : " (press still held)");
+      deadline = millis() + TOGGLE_AWAKE_MS;
+      continue;
+    }
     if (screen == SCREEN_TREND && down && press_armed) {
       delay(TOGGLE_DEBOUNCE_MS);
       if (!press_down()) continue;   // a bounce, not a press
@@ -1662,6 +1819,7 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
       screen = screen_step(screen, dir);
       trend12h = false;
       debug = 0;   // a flick from a debug page moves on from info
+      alarms = false;
 
       // Wait for release BEFORE drawing, so holding the switch does not
       // queue a second advance. BOUNDED: a stuck-low pin must not park the
@@ -1704,6 +1862,9 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
     }
     delay(10);
   }
+  view = screen == SCREEN_TREND ? (uint8_t)trend12h
+       : screen == SCREEN_INFO  ? (uint8_t)debug
+       : screen == SCREEN_MAIN  ? (uint8_t)alarms : 0;
   return screen;
 }
 
@@ -1721,6 +1882,7 @@ static void refresh_battery(void) {
 
 void setup() {
   release_pad_hold();
+  stop_ulp_wake();
   Serial.begin(115200);
 
   // --- Low power (see there): everything before M5.begin(), so the panel
@@ -1759,8 +1921,10 @@ void setup() {
   tzset();
 
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  bool woke_on_toggle = (cause == ESP_SLEEP_WAKEUP_EXT0 ||
-                         cause == ESP_SLEEP_WAKEUP_EXT1);
+  // ext1 is the down direction; the ULP is the up direction or the push.
+  bool woke_on_press = (cause == ESP_SLEEP_WAKEUP_ULP) && ulp_woke_on_press();
+  bool woke_up_flick = (cause == ESP_SLEEP_WAKEUP_ULP) && !woke_on_press;
+  bool woke_on_toggle = (cause == ESP_SLEEP_WAKEUP_EXT1) || woke_up_flick;
   const bool kept = (reset_reason == ESP_RST_DEEPSLEEP || cycle_aborted(reset_reason));
   bool cold_boot = !kept || rtc.magic != RTC_MAGIC;
   if (cold_boot) {
@@ -1837,19 +2001,33 @@ void setup() {
     watchdog_off();
     // The first step of a session comes from the WAKE CAUSE, not from the
     // pins: the interrupt handler is not installed yet, and by the time the
-    // levels are sampled the switch has usually sprung back. ext0 is armed on
-    // the up pin and ext1 on the down pin, so the cause alone says which way
-    // the flick went - which is the whole reason they were armed separately.
-    int dir = (cause == ESP_SLEEP_WAKEUP_EXT0) ? SCREEN_BACK : SCREEN_FORWARD;
+    // levels are sampled the switch has usually sprung back. ext1 is the down
+    // pin and the ULP stores which of its pins was low, so the cause says
+    // which way the flick went.
+    int dir = woke_up_flick ? SCREEN_BACK : SCREEN_FORWARD;
     rtc.screen = screen_step(rtc.screen, dir);
     Serial.printf("toggle wake: %s -> screen %d\n",
                   dir == SCREEN_BACK ? "back" : "fwd", rtc.screen);
     expire_alarm(rtc.snap, cfg, false);
     refresh_battery();
     compose(rtc.screen, rtc.snap, cfg, false, rtc.session_start);
-    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start);
+    rtc.view = 0;   // a flick arrives without a sub-view
+    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start,
+                                    false, rtc.view);
     sleep_until(rtc.next_poll);   // does not return
   }
+  if (woke_on_press && !cold_boot) {
+    watchdog_off();
+    // A push from sleep: a short press on the screen the panel shows, which
+    // the session acts on and draws (M5.begin() has wiped the panel).
+    Serial.printf("press wake on screen %d (view %u)\n", rtc.screen, (unsigned)rtc.view);
+    expire_alarm(rtc.snap, cfg, false);
+    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start,
+                                    true, rtc.view);
+    sleep_until(rtc.next_poll);   // does not return
+  }
+  // Every path below ends on the main screen without a sub-view.
+  rtc.view = 0;
 
   // --- Brownout: the battery cannot carry the radio. Say so, and wait for
   // a charger instead of polling (see "low power").

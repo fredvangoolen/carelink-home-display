@@ -60,7 +60,7 @@ Sectioned by banner comments, in the order the cycle uses them:
 | buzzer | `beep()`, including waiting out its own note |
 | polling | `fetch_pump_data()` — the ArduinoJson parse |
 | display | `compose()`, plus diagnostics behind `DEBUG_ASCII` |
-| toggle | the IRQ latch, `arm_toggle_wake()`, `run_toggle_session()`, the short press on the trend screen (3 h / 12 h, session-only, every arrival starts at 3 h), the press-and-hold configuration wipe (`run_wipe_dialog()`), short presses on the info screen for the debug pages (`SCREEN_DEBUG`, then `SCREEN_HISTORY`, outside the rotation; counters and the last 8 polls in `rtc.stats`) |
+| toggle | the IRQ latch, `arm_toggle_wake()` (ext1, down), `arm_ulp_wake()` (the ULP watches up and the press in deep sleep), `run_toggle_session()` (a press from sleep acts on the screen showing, with `rtc.view` for its sub-view), the short press on the main screen for the last alarms (`SCREEN_ALARMS`), the short press on the trend screen (3 h / 12 h, session-only, every arrival starts at 3 h), the press-and-hold configuration wipe (`run_wipe_dialog()`), short presses on the info screen for the debug pages (`SCREEN_DEBUG`, then `SCREEN_HISTORY`, outside the rotation; counters and the last 8 polls in `rtc.stats`) |
 | rtc state | the `RtcState` struct in `RTC_NOINIT_ATTR` |
 | fail-safe | `watchdog_arm()`, `watchdog_off()`, `cycle_aborted()`: the budget per wake and which resets count as an aborted cycle |
 | main | `sleep_until()` and `setup()` |
@@ -159,7 +159,7 @@ line looked perfect.
 The cadence anchors on the fetch, not on the wake, so a slow tail cannot
 shift the schedule.
 
-**Never arm a wake pin that is already low.** ext0/ext1 are level-triggered,
+**Never arm a wake pin that is already low.** ext1 and the ULP watch are level-triggered,
 so arming a held-down pin makes deep sleep return immediately and the board
 spins wake/redraw/sleep until the battery is flat — which is what a switch
 resting off-centre looks like.

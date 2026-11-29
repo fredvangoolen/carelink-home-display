@@ -192,7 +192,17 @@ def proxy_wants_login(proxy):
 
 # ------------------------------------------------------------------ parsing
 
+def norm_fault_id(fault_id):
+    """'84' -> '084'. CareLink sends faultId as a plain number, the tables
+    keep three digits; every code below 100 was "Unknown error code" until
+    this (seen 2026-11-29, a pump battery change). Same rule as the firmware's
+    pad_id() and the page's normFaultId()."""
+    s = str(fault_id)
+    return s.zfill(3) if s.isdigit() and len(s) < 3 else s
+
+
 def fault_text(fault_id):
+    fault_id = norm_fault_id(fault_id)
     canon = FAULT_MAP.get(fault_id, fault_id)
     return FAULT_TEXT.get(canon, "Unknown error code %s" % fault_id)
 
@@ -222,7 +232,7 @@ def resolve_alarm(last_alarm, sg, now):
     at = parse_local(last_alarm.get("dateTime"))
     if not at or at <= now - ALARM_RECENCY_S:
         return None
-    fault_id = str(last_alarm.get("faultId") or "")
+    fault_id = norm_fault_id(last_alarm.get("faultId") or "")
     if not fault_id:
         return None
     canon = FAULT_MAP.get(fault_id, fault_id)

@@ -238,10 +238,16 @@ to the *Device & Network* screen, hold the toggle pressed in for 5 seconds,
 flick down to **Yes** and press. That clears the `minimed` NVS namespace
 and the RTC snapshot (so the next setup does not open on the last patient's
 reading) and restarts into the portal. The dialog opens on **No**, and 15
-seconds without an answer also counts as No. Pressing is not a wake source —
-ext1 on this chip can only wake when *all* its pins are low, so it cannot
-share with the down pin — which is why the board must already be awake on
-that screen, i.e. flicked there.
+seconds without an answer also counts as No. The hold also works from sleep:
+it counts from the press that wakes the board.
+
+**Wake sources.** Down wakes through ext1. Up and the press are watched by
+the ULP co-processor every 50 ms during deep sleep (`arm_ulp_wake()`): on the
+ESP32 the ULP wake cannot be combined with ext0, which used to watch up, and
+ext1 can only wake when *all* its pins are low, so it cannot take a second
+pin. The ULP stores which pin was low, so the board knows a press from an up
+flick. Until 0.12 the press was no wake source at all and worked only within
+15 s of a flick. The extra sleep current has not been measured.
 
 To seed settings over the cable instead, they live in NVS under the namespace
 `minimed`, read via `Preferences`.

@@ -88,7 +88,17 @@ function hhmm(epochS) {
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 
+// "84" -> "084". CareLink sends faultId as a plain number, the tables keep
+// three digits; every code below 100 was "Unknown error code" until this
+// (seen 2026-11-29, a pump battery change). Same rule as the firmware's
+// pad_id() and the desktop's norm_fault_id().
+function normFaultId(id) {
+  const s = String(id);
+  return /^\d{1,2}$/.test(s) ? s.padStart(3, "0") : s;
+}
+
 function faultText(id) {
+  id = normFaultId(id);
   const canon = FAULT_MAP[id] || id;
   return FAULT_TEXT[canon] || "Unknown error code " + id;
 }
@@ -107,7 +117,7 @@ function resolveAlarm(a, sg, t) {
   if (!a || typeof a !== "object") return null;
   const at = parseLocal(a.dateTime);
   if (!at || at <= t - ALARM_RECENCY_S) return null;
-  const id = String(a.faultId || "");
+  const id = normFaultId(a.faultId || "");
   if (!id) return null;
   const canon = FAULT_MAP[id] || id;
   // A low/high notification is stale the moment the reading recovers.

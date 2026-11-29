@@ -63,6 +63,16 @@ static const int TREND_SLOTS     = 36;
 static const int TREND_SLOTS_12H = 144;
 static const int TREND_STEP_S    = 300;
 
+// The alarm screen (a short press on the main screen): the last alarms
+// CareLink holds, from the proxy's "alarmHistory" in nohistory, newest first.
+// Must match ALARM_HISTORY in proxy/carelink_client2_proxy.py.
+static const int ALARM_HISTORY = 5;
+struct AlarmRec {
+  char    id[8];       // faultId as sent ("84"); fault_str() pads it
+  uint8_t isAlarm;     // type ALARM (1) or ALERT (0)
+  time_t  local;       // dateTime, LOCAL wall clock parsed naively, like alarm_local
+};
+
 // Mirrors new_state() in main_m5coreink.py. Plain values only, so the whole
 // struct can later sit in RTC memory across a deep sleep without the JSON
 // round-trip the MicroPython build needs.
@@ -134,6 +144,10 @@ struct State {
   uint16_t trendSg[TREND_SLOTS_12H];
   time_t trendEnd;
   bool trend12h;
+  // The alarm screen's list, newest first. -1 = the proxy sends no history
+  // (an older proxy), 0 = none. Replaced with every adopted poll.
+  AlarmRec alarmHist[ALARM_HISTORY];
+  int8_t alarmHistN;
 };
 
 // Counters for the debug screen (a short press on Device & Network), kept
@@ -175,4 +189,5 @@ inline void state_init(State &s) {
   s.battState = -1;
   s.pumpInRange = s.phoneInRange = -1;
   s.rawLink = -1;
+  s.alarmHistN = -1;
 }

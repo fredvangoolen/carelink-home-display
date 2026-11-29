@@ -317,6 +317,8 @@ Two things say which link in the chain pump → phone → CareLink → proxy →
 | *No WiFi - see Network* | the display joins no WiFi at all (plan A nor plan B) | unaffected; check the WiFi name and *Signal* on *Device & Network* |
 | *Update failed - see Network* | the display's polls do not finish: its watchdog cut them off; nearly always a weak signal | unaffected; ask for the *Debug* screen (below) |
 
+**The last alarms.** A short press on *Glucose* shows *LAST ALARMS*: the last 5 notifications CareLink holds (the proxy's `alarmHistory`), newest first, each with date, time, alarm or alert, and its text. A pump battery change, for one, reads as *Replace Pump Battery Soon*, then *Pump Battery Removed*, *Insert A New AA Battery*. *The proxy sends no alarm history. Update the proxy.* means the gateway runs a proxy from before 0.12.
+
 **The debug screen.** A short press of the switch on *Device & Network* shows *DEBUG SINCE RESET*, a second one *LAST POLLS*, a third goes back; a flick leaves either. The networks and MAC are its settings; the counters count since the display was last switched on or reset with the back button, in RAM only (nothing written to flash), and the resets it counts do not clear it:
 
 | Row | Counts |

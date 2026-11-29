@@ -12,7 +12,7 @@
 
 // Shown on the info screen; kept here so both the screen and the sketch
 // agree on one string.
-#define VERSION_STR "0.11"
+#define VERSION_STR "0.12"
 
 static const int PANEL_W = 200;
 static const int PANEL_H = 200;
@@ -104,6 +104,9 @@ enum { SCREEN_MAIN = 0, SCREEN_TREND = 1, SCREEN_STATS = 2, SCREEN_PUMP = 3,
 static const int SCREEN_DEBUG = 99;
 // The debug screen's second page: the last polls (a second short press).
 static const int SCREEN_HISTORY = 97;
+// The last alarms: a short press on SCREEN_MAIN shows it in its place,
+// another short press or a flick leaves it.
+static const int SCREEN_ALARMS = 96;
 // Not in the rotation either: "Please charge", drawn after a brownout and
 // left on the panel while the board waits for a charger (see setup()).
 static const int SCREEN_CHARGE = 98;

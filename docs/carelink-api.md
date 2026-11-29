@@ -123,3 +123,30 @@ the newest real `sgs` reading as `lastSG` (with `"filledFrom": "sgs"`) when
 than it (`last_sg_from_history()`). `/carelink` stays as CareLink sent it.
 Cause on the pump or phone side unknown.
 
+### `lastAlarm.faultId` is a plain number
+
+CareLink sends `faultId` without leading zeros: `"84"`, not `"084"`. The
+fault tables (`firmware/minimed-coreink/faults.cpp`, copied to the desktop and
+the page) keep three digits, so until 2026-11-29 every code below 100 showed
+as *Unknown error code NN*. Seen during a pump battery change:
+
+```json
+"lastAlarm": {"faultId": "84", "type": "ALARM", "dateTime": "2026-11-29T12:12:41", ...}
+```
+
+`084` is *Pump Battery Removed. Replace Battery*. All three frontends now pad
+a one- or two-digit id to three digits before the lookup (`pad_id()`,
+`norm_fault_id()`, `normFaultId()`); the tables stay as they are.
+
+### `notificationHistory` and the proxy's `alarmHistory`
+
+The full record carries `notificationHistory` with `activeNotifications` and
+`clearedNotifications`; on 2026-11-29 the cleared list held the last 5, each
+with `faultId`, `dateTime` (local wall clock), `type` (`ALARM` or `ALERT`),
+`triggeredDateTime` and a `cleared` block. `nohistory` drops the whole
+object but serves `alarmHistory` instead: both lists merged, duplicates
+(same `faultId` and `dateTime`) dropped, newest first, the first 5, as
+`{"faultId", "dateTime", "type"}`. The display's *LAST ALARMS* screen reads
+it. Seen that day after a battery change: 84, 58, 84 (12:12), 104 (11:36),
+802 (the evening before).
+
