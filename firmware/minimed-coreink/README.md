@@ -241,13 +241,8 @@ reading) and restarts into the portal. The dialog opens on **No**, and 15
 seconds without an answer also counts as No. The hold also works from sleep:
 it counts from the press that wakes the board.
 
-**Wake sources.** Down wakes through ext1. Up and the press are watched by
-the ULP co-processor every 50 ms during deep sleep (`arm_ulp_wake()`): on the
-ESP32 the ULP wake cannot be combined with ext0, which used to watch up, and
-ext1 can only wake when *all* its pins are low, so it cannot take a second
-pin. The ULP stores which pin was low, so the board knows a press from an up
-flick. Until 0.12 the press was no wake source at all and worked only within
-15 s of a flick. The extra sleep current has not been measured.
+The press wakes the board from deep sleep too; see "Waking on the switch"
+below.
 
 To seed settings over the cable instead, they live in NVS under the namespace
 `minimed`, read via `Preferences`.
@@ -273,6 +268,63 @@ esptool --chip esp32 --port /dev/ttyACM0 write-flash 0x9000 /tmp/nvs.bin
 
 `patient` is optional — the proxy reports `firstName`, so a device never told
 a name still shows the right one; the setting only overrides it.
+
+## Waking on the switch: ext1 and the ULP
+
+Between polls the board is in deep sleep: the main CPU is off and only the
+RTC domain runs. What can wake it then:
+
+| Wake source | What it can do |
+|---|---|
+| timer | the poll every 5 minutes |
+| ext0 | watch **one** pin for a level |
+| ext1 | watch a set of pins, on the ESP32 only for *all low* or *any high* |
+| ULP co-processor | run a tiny program that can read pins and wake the CPU |
+
+The side switch has three contacts (G37 up, G39 down, G38 press), and all
+three pull their pin **low**. ext1 can therefore cover only one of them
+usefully: *all low* over several pins would need up and down at once, and
+*any high* is the wrong polarity. ext0 covers one more. Two wake sources,
+three contacts: until 0.12 the press was no wake source at all, and only
+worked within 15 s of a flick, never right after a poll.
+
+The third contact needs the ULP. On the ESP32 the ULP wake cannot be
+combined with ext0 (documented in `esp_sleep.h`; seen on this board on
+2026-11-29, when `esp_sleep_enable_ulp_wakeup()` refused while ext0 was
+armed). So the split is:
+
+- **ext1**: down, a hardware level wake, immediate;
+- **ULP**: up *and* the press (`arm_ulp_wake()`). Its program reads both
+  pins' RTC input bits; if either is low, it stores what it read in RTC
+  slow memory (`ULP_SEEN_WORD`), wakes the CPU and stops its own timer.
+  `ulp_woke_on_press()` reads that value back, so the board knows a press
+  from an up flick. `stop_ulp_wake()` at every boot stops the ULP (it keeps
+  running through a wake that was not its own) and hands the pins back to
+  the digital side.
+
+This is the job the ULP is made for: Espressif built it to do small,
+regular work while the CPU sleeps (read a sensor, watch or count pulses on
+a pin, keep a little data in RTC memory) and wake the CPU only when
+something needs it; one of Espressif's own examples counts pulses on a pin
+in deep sleep. Its limits: it is a small state machine with a handful of
+instructions, and it **polls**, it does not react to an edge. The newer
+ESP32-S2 and S3 have a more capable RISC-V ULP; the Core Ink has the
+original ESP32.
+
+**Why 50 ms** (`ULP_WATCH_PERIOD_US`). A timer starts the program at a fixed
+interval, and it only sees a contact that is closed at that moment. A
+shorter interval catches shorter taps but runs the ULP more often, which
+costs current; a longer one is cheaper but lets a quick tap or flick fall
+between two looks. At 50 ms (20 looks a second) anything held for 50 ms or
+more is always seen, and a deliberate press or flick by hand lasts about
+100 ms or more. Each look takes microseconds, so the average extra current
+should be small, but it **has not been measured**: if battery life drops
+noticeably, 80-100 ms is the first thing to try; if short flicks up get
+missed, go lower. Down has no such trade-off: ext1 reacts at once.
+
+The rule of `arm_toggle_wake()` holds for the ULP too: a pin already low
+when the board goes to sleep is not watched, or the board would wake at
+once, over and over.
 
 ## The large reading uses DejaVu72
 
