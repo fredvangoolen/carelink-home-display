@@ -26,7 +26,10 @@ pump ──► phone ──► CareLink Cloud ◄── proxy (Pi) ◄── dis
 ```
 
 The proxy holds the one CareLink login and re-serves the data on the local
-network; the display never talks to Medtronic. The two agree on three URLs:
+network; the display never talks to Medtronic. That network must be a
+**private one you trust**, such as a household's: the proxy has no login and
+no encryption, so anyone on the same network can read the data. For a school
+or another public network, see [docs/public-site.md](docs/public-site.md). The two agree on three URLs:
 `GET /carelink/nohistory` (the data), `GET /carelink/trend` (the last three
 hours, for the trend screen, the desktop monitor and the live page),
 `GET /carelink/trend12h` (twelve hours, the same three's long view) and `GET /carelink/fallback` (the Pi's
@@ -70,9 +73,9 @@ proxy settings (choose *do not erase*). The page always carries the
   browser with no build environment.
 - [docs/travel.md](docs/travel.md) — taking the set somewhere else: plan A,
   plan B and the hotspots, across both halves.
-- [docs/public-site.md](docs/public-site.md) — design, not built: one Pi
-  serving several patients' displays on a public network such as a school,
-  over its own hotspot only.
+- [docs/public-site.md](docs/public-site.md) — public networks such as a
+  school: why the home setup does not belong there, and one Pi serving
+  several patients' displays over its own hotspot only.
 - [desktop/README.md](desktop/README.md) — the display's main screen in a
   window on Windows, macOS or Linux, for a caregiver's computer and for
   debugging; and the proxy's live page at `http://<pi>:8081/display`.

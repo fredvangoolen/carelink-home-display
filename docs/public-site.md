@@ -49,6 +49,50 @@ captive portal or with client isolation, none of which the firmware handles.
 Revisit only if the displays must use the school WiFi itself (for example
 because the hotspot does not reach them; see "Range" below).
 
+## The home setup with plan B in a school: what is still at risk
+
+A tempting shortcut is to take a home set as it is, put the Pi on the
+school network and let the displays use plan B. The displays' side is then
+fine: their traffic to the Pi goes over `carelink-travel`, encrypted with
+WPA2 under a key only the Pi and the displays know. The risk is the **Pi's
+other side**: in the home setup, everything that listens on the Pi listens
+on the school network too.
+
+| Risk | What can happen | Severity |
+|---|---|---|
+| Proxy on 8081, no login, no encryption | anyone on the school network reads `/carelink` (the full record), `nohistory` and `/display`; with a WiFi uplink the traffic can be sniffed as well | **high**: health data of a minor, open to hundreds of devices |
+| `/carelink/fallback` | hands anyone the hotspot password; with it they join `carelink-travel` too, and plan B protects nothing any more | **high**: undoes the one protection plan B gives |
+| Token upload while a token is wanted | after an expiry, any device can post its own CareLink token; the displays then show somebody else's glucose with nothing to say so | **high while the window is open**: wrong values, not only leaked ones |
+| No `Host` check (DNS rebinding) | a malicious web page in any browser on the network reads the record through that browser | medium |
+| noVNC during a renewal | for up to 15 minutes the VNC page is reachable from the whole school network, behind an 8-character VNC password | medium, short window |
+| Setup hotspot after a boot without a network | for 5 minutes, whoever reads the label on the Pi can move it onto their own WiFi; a label is far more readable in a school than in a home | medium, if the label is visible |
+| mDNS | the Pi announces itself as `carelink-<name>.local` | low, but makes the rest easier to find |
+| SSH | key only, no passwords | low |
+
+Practical problems on top:
+
+- School WiFi is often 802.1X (WPA2-Enterprise) or behind a captive portal;
+  the Pi's setup page handles neither, so it takes a cable or the school
+  IT's help.
+- School IT may see an unknown device serving a web page and block it -
+  rightly - and the displays stop.
+- With health data open on the school network, the school (and whoever
+  placed the set) carries the consequences of a leak under the GDPR, even if
+  nobody ever looks.
+
+**The minimum if it ever has to be done this way**: one nftables rule that
+drops 8081, 6080 and 5353 on every interface except the hotspot (this alone
+closes the proxy, `/carelink/fallback` and the token upload), no label on
+the Pi or one out of sight, renewals over the hotspot (the travel hotspot's
+firewall must then let 6080 through during a renewal), and a cable uplink.
+That is the core of `SITE=public` below, for one patient. The rest of the
+design (endpoints off, the `Host` check, several proxies) protects against
+somebody who gets onto the hotspot after all.
+
+In short: the home setup with plan B in a school protects the radio link
+between display and Pi, and leaves the Pi itself open to the school
+network. Do not deploy it without at least that rule.
+
 ## The setup
 
 ```

@@ -234,6 +234,8 @@ Whether a WiFi blocks devices from talking to each other shows on the display: *
 
 ### Network
 
+The household network must be a private one: the proxy has no login, so anyone on the same network can read the data. A home with a guest network bridged into the main one, or a shared flat, deserves a second thought; a school or office network is out ([public-site.md](public-site.md)).
+
 Put the Pi on **Ethernet** if there is any socket within reach. It removes a whole class of support calls, and the Pi is usually near the router anyway.
 
 If it must be wireless, or for the Core Ink either way:
@@ -363,7 +365,7 @@ Token mtime advancing, `systemctl --failed` empty, disk not full, and the unatte
 
 ## Security attention points
 
-The design rests on one boundary: **the household LAN is trusted, everything outside it is not.** Every rule below either defends that boundary or limits what happens when it fails. Worth being honest that the assumption is doing a lot of work — see the next section.
+The design rests on one boundary: **the household LAN is trusted, everything outside it is not.** Every rule below either defends that boundary or limits what happens when it fails. Worth being honest that the assumption is doing a lot of work — see the next section. So a set goes on **private networks only**: a household, or a holiday house the family has to itself. For a school or any other public network, see [public-site.md](public-site.md); do not install a home set there.
 
 ### What is exposed, and when
 
@@ -427,7 +429,7 @@ Found by reading the code and the provisioning rather than by assuming the desig
 
 The structural weakness is the assumption itself: **the whole design trusts the household LAN.** That is reasonable in a family home and much less so in a shared flat, a home with a bridged guest network, or any house with the usual population of cheap IoT devices.
 
-Everything in the table is a consequence of that assumption rather than a defect in spite of it. If one set ever goes somewhere the LAN cannot be trusted, rows one and two are already fixed, and the firewall in row six is the remaining minimum. It is small.
+Everything in the table is a consequence of that assumption rather than a defect in spite of it. If one set ever goes somewhere the LAN cannot be trusted, rows one and two are already fixed, and the firewall in row six is the remaining minimum. It is small. [public-site.md](public-site.md) lists what stays exposed in that case, plan B included, and the setup meant for such networks.
 
 ## Q&A: the pitfalls that actually happen
 

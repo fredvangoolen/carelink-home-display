@@ -144,6 +144,9 @@ an existing Pi upgrades in place. It never handles the VNC password and never
 enables the display chain at boot — both deliberate, see
 `appliance/README.md`, "Security model".
 
+The home setup assumes a private, trusted network (no login, plain HTTP).
+Public networks (a school): `docs/public-site.md`; do not build it unasked.
+
 Switches: `TRAVEL_AP=0` leaves out the display's fallback hotspot;
 `STAY_HOME=1` leaves out all three radio features (setup hotspot, WiFi
 watchdog, fallback hotspot) for a Pi that never moves; `REBOOT_TIME=HH:MM`

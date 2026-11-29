@@ -14,6 +14,12 @@ disappears when it worked.
 
 ## Security model
 
+**For private networks only.** Everything below assumes the Pi sits on a
+network you trust, such as a household's: the proxy on 8081 has no login and
+no encryption, and anyone on that network can read the patient's data. Do
+not put this setup on a school, office or other public network; see
+[docs/public-site.md](../docs/public-site.md).
+
 The whole design is one claim: **nothing is listening unless a renewal is
 actually in progress, and when it is, exactly one port is exposed.**
 

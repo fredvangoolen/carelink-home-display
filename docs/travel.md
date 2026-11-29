@@ -59,6 +59,12 @@ Change both or neither.
   setup hotspot is up.
 - **The hotspot reaches the proxy and nothing else**: DHCP, mDNS and port
   8081. No SSH, no internet.
+- **Plan B protects the display's link, not the Pi.** On a network the
+  family does not have to itself (a holiday park, a hotel, a campsite), the
+  proxy on 8081 is open to everyone else on it, and so are its token upload
+  and the hotspot's password. Take the set only to private networks; for
+  public ones see [public-site.md](public-site.md), "The home setup with
+  plan B in a school".
 - **A Pi that never leaves the house** needs none of this:
   `STAY_HOME=1 ./provision.sh` installs the proxy without any of the radio
   features.
