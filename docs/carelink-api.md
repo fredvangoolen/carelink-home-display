@@ -150,3 +150,41 @@ object but serves `alarmHistory` instead: both lists merged, duplicates
 it. Seen that day after a battery change: 84, 58, 84 (12:12), 104 (11:36),
 802 (the evening before).
 
+### Insulin
+
+Seen on 2026-11-29 on a 780G in auto mode (care-partner account, EU). The
+values are examples from that day.
+
+**Current values, in `patientData` (and so in `nohistory`):**
+
+| Field | Example | Meaning | Used |
+|---|---|---|---|
+| `activeInsulin` | `{"amount": 1.6, "datetime": "2026-11-29T20:59:38", "kind": "INSULIN", "precision": "THOUSANDS"}` | insulin still acting (insulin on board), with the pump's local time | *Act. insulin* on all three frontends |
+| `reservoirRemainingUnits` | `273.4` | units left in the reservoir | *Reservoir* on the desktop and the page; the display's Pump screen |
+| `reservoirAmount` | `300` | the reservoir's size, units | no |
+| `reservoirLevelPercent` | `91` | how full it is, % | the display's Pump screen |
+| `maxAutoBasalRate` | `0.3592` | the highest basal rate auto mode may give, U/h | no |
+| `maxBolusAmount` | `15.0` | the pump's bolus limit, U | no |
+| `basal` | `null` | empty in auto mode (no fixed basal profile running) | no |
+| `therapyAlgorithmState` | `{"autoModeShieldState": "AUTO_BASAL", "safeBasalDuration": 0, ...}` | auto mode on (`AUTO_BASAL`), safe basal (`SAFE_BASAL`, with minutes left) or off (`FEATURE_OFF`) | only to decide whether the trend arrow means anything |
+| `pumpSuspended` | `false` | delivery stopped | through the pump banner (*Pump suspended*) |
+
+**The last 24 hours, in `markers` (only in the full `/carelink`; `nohistory`
+drops it).** One entry per event, `timestamp` in the pump's local time, the
+numbers in `data.dataValues`, several of them as strings. That day: 178
+entries from 20:59 one evening to 20:59 the next.
+
+| `type` | Count that day | `data.dataValues` |
+|---|---|---|
+| `INSULIN` | 29 | one bolus: `programmedFastAmount`, `deliveredFastAmount` (strings, units), `completed`, `bolusType` (all `FAST` that day), `insulinType` (`UNKNOWN`), and `activationType`: `AUTOCORRECTION` (22, the pump's own correction boluses, e.g. 0.1 U) or `RECOMMENDED` (7, given through the bolus wizard, e.g. 4 U with a meal) |
+| `AUTO_BASAL_DELIVERY` | 140 | auto mode's micro-basal, about every 5 minutes: `bolusAmount` (e.g. 0.025 U) and `maxAutoBasalRate`; 4.13 U in total that day |
+| `MEAL` | 7 | carbohydrates entered: `amount` in grams (e.g. 84) |
+| `LOW_GLUCOSE_SUSPENDED` | 1 | `deliverySuspended` (true/false) |
+| `AUTO_MODE_STATUS` | 1 | no values that day |
+
+Totals that day: 12.38 U in boluses plus 4.13 U auto basal. Extended or
+dual-wave boluses (`deliveredExtendedAmount`) did not occur, so their shape
+is not known. None of the markers is used by any frontend; to show any of it
+(the last bolus, daily totals, meals) the proxy would have to serve a summary
+in `nohistory` or at a URL of its own, as it does for `alarmHistory`.
+
