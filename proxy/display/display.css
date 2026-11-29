@@ -13,6 +13,15 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; }
 #reading.high { background: var(--high); color: var(--high-fg); }
 #sg { font-size: clamp(64px, 22vw, 120px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #trend { font-size: clamp(32px, 11vw, 64px); font-weight: 700; }
+#alarms-btn { margin-left: 16px; padding: 1px 8px; color: #ff6b6b; border-color: #ff6b6b;
+              font-size: .85rem; font-weight: 700; }
+#alarms-btn[aria-expanded="true"] { background: #3a1d1d; }
+#alarms { margin-top: 16px; }
+#alarms table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+#alarms td { padding: 3px 12px 3px 0; vertical-align: top; }
+#alarms td.when { color: var(--dim); white-space: nowrap; }
+#alarms td.alarm { color: #ef9a9a; font-weight: 700; }
+#alarms td.alert { color: #ffcc80; font-weight: 700; }
 
 .unit-row, .updated-row { display: flex; justify-content: space-between; }
 .unit-row { color: var(--dim); padding: 2px 12px 0; }
@@ -27,6 +36,7 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; }
 .k { color: var(--dim); font-size: .8rem; }
 .v { font-size: 1.1rem; }
 @media (max-width: 420px) { .kv { grid-template-columns: repeat(2, 1fr); } }
+.kv[hidden] { display: none; }   /* the grid rule above would otherwise override hidden */
 
 .chart-head { display: flex; justify-content: space-between; align-items: baseline;
               margin-top: 16px; color: var(--dim); font-size: .85rem; }

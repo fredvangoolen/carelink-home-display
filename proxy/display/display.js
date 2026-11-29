@@ -138,6 +138,10 @@ function parse(doc) {
     lastUpdate: isNum(ms) && ms > 0 ? Math.floor(ms / 1000) : 0,
     trend: "NONE", insulin: null, battery: null, reservoir: null, sageHours: 255, sensorState: "",
     lastAlarm: get(doc, "lastAlarm"),
+    // The last alarms CareLink holds, newest first (the proxy's alarmHistory);
+    // null = an older proxy that does not send them.
+    alarmHistory: Array.isArray(get(doc, "alarmHistory"))
+      ? get(doc, "alarmHistory").filter((a) => a && typeof a === "object") : null,
     pumpInRange: get(doc, "conduitMedicalDeviceInRange"),
     phoneInRange: get(doc, "conduitInRange"),
     stats: ["timeInRange", "aboveHyperLimit", "belowHypoLimit", "averageSG"].map((k) => {
@@ -323,6 +327,38 @@ function banner() {
 
 function setText(id, text) { $(id).textContent = text; }
 
+// The alarm log, built with textContent like everything else on this page.
+// Rows as the display's LAST ALARMS screen and the desktop show them: the
+// date and time from dateTime's digits (the pump's wall clock), alarm or
+// alert, and the text.
+function drawAlarms() {
+  const box = $("alarms");
+  if (box.hidden) return;
+  const s = model.state;
+  const table = $("alarms-table");
+  table.replaceChildren();
+  const hist = s ? s.alarmHistory : null;
+  const row = (cells) => {
+    const tr = document.createElement("tr");
+    for (const [cls, text] of cells) {
+      const td = document.createElement("td");
+      if (cls) td.className = cls;
+      td.textContent = text;
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  };
+  if (!s) row([["", "No data yet."]]);
+  else if (hist === null) row([["", "The proxy sends no alarm history. Update the proxy."]]);
+  else if (!hist.length) row([["", "No alarms"]]);
+  else for (const a of hist) {
+    const dt = String(a.dateTime || "");
+    const when = dt.length >= 16 ? dt.slice(8, 10) + "/" + dt.slice(5, 7) + " " + dt.slice(11, 16) : "--";
+    const kind = a.type === "ALARM" ? "alarm" : "alert";
+    row([["when", when], [kind, kind], ["", faultText(a.faultId || "")]]);
+  }
+}
+
 function draw() {
   const s = model.state;
   const current = s !== null && model.link !== LINK.NO_PROXY;
@@ -376,6 +412,7 @@ function draw() {
   }
 
   drawTrend();
+  drawAlarms();
   maybeSound();
 }
 
@@ -511,6 +548,15 @@ $("sound").addEventListener("click", () => {
   beep(true);
 });
 $("refresh").addEventListener("click", poll);
+// The alarm log takes the pump values' place; a second click puts them back,
+// as a press of the display's switch does on its main screen.
+$("alarms-btn").addEventListener("click", () => {
+  const box = $("alarms");
+  box.hidden = !box.hidden;
+  document.querySelector(".kv").hidden = !box.hidden;
+  $("alarms-btn").setAttribute("aria-expanded", String(!box.hidden));
+  drawAlarms();
+});
 $("range-3").addEventListener("click", () => setTrendHours(3));
 $("range-12").addEventListener("click", () => setTrendHours(12));
 $("chart").addEventListener("click", () => setTrendHours(15 - model.trendHours));

@@ -55,7 +55,12 @@ The same as the display, by the same rules:
 - active insulin, pump battery, reservoir, sensor time left, the 24-hour
   statistics, and how long ago the reading was taken;
 - the trend over the last 3 hours, or 12: click *3 h* / *12 h* above the
-  chart, or the chart itself. It starts at 12 hours.
+  chart, or the chart itself. It starts at 12 hours;
+- the last alarms: click the red *⚠ Alarms* at the right end of the *mg/dL* line, and the pump
+  values make way for the last 5 alarms and alerts CareLink holds, newest
+  first, with date, time and text (the proxy's `alarmHistory`, as on the
+  display's *LAST ALARMS* screen); click again for the values. A proxy from
+  before 0.12 sends none, and the list says so.
 
 **Sound.** A pump alarm or alert from the last 15 minutes plays a tone when
 it first appears and again every 5 minutes while it shows, like the

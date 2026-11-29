@@ -13,7 +13,7 @@
   <section id="reading">
     <span id="sg">---</span><span id="trend"></span>
   </section>
-  <div class="unit-row"><span>mg/dL</span><span id="prev"></span></div>
+  <div class="unit-row"><span>mg/dL</span><span><span id="prev"></span><button id="alarms-btn" type="button" aria-expanded="false" aria-controls="alarms">&#9888; Alarms</button></span></div>
   <div id="banner" hidden></div>
 
   <section class="kv">
@@ -21,6 +21,10 @@
     <div><span class="k">Pump battery</span><span class="v" id="battery">--</span></div>
     <div><span class="k">Reservoir</span><span class="v" id="reservoir">--</span></div>
     <div><span class="k">Sensor</span><span class="v" id="sensor">--</span></div>
+  </section>
+  <section id="alarms" hidden>
+    <table id="alarms-table"></table>
+    <p class="note">The last alarms CareLink holds, newest first. Times are the pump's.</p>
   </section>
 
   <div class="chart-head"><span id="chart-title">Last 12 hours</span><span class="range"><button id="range-3" type="button" aria-pressed="false">3 h</button><button id="range-12" type="button" class="on" aria-pressed="true">12 h</button></span></div>

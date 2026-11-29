@@ -247,6 +247,19 @@ def resolve_alarm(last_alarm, sg, now):
     return fault_text(fault_id), at, last_alarm.get("type") == "ALARM", key
 
 
+def alarm_rows(hist):
+    """alarmHistory -> [(when, kind, text)], newest first; when = 'dd/mm hh:mm' read
+    from the digits of dateTime, the pump's local wall clock like lastAlarm's.
+    The display's LAST ALARMS screen and the page show the same rows."""
+    rows = []
+    for a in hist or []:
+        dt = str(a.get("dateTime") or "")
+        when = "%s/%s %s" % (dt[8:10], dt[5:7], dt[11:16]) if len(dt) >= 16 else "--"
+        kind = "alarm" if a.get("type") == "ALARM" else "alert"
+        rows.append((when, kind, fault_text(a.get("faultId") or "")))
+    return rows
+
+
 def get(d, *keys, default=None):
     for k in keys:
         if not isinstance(d, dict) or k not in d:
@@ -301,6 +314,10 @@ def parse(doc):
     s["banner"] = banner.replace("_", " ")
 
     s["lastAlarm"] = get(doc, "lastAlarm")
+    # The last alarms CareLink holds, newest first (the proxy's alarmHistory);
+    # None = an older proxy that does not send them.
+    hist = get(doc, "alarmHistory")
+    s["alarmHistory"] = [a for a in hist if isinstance(a, dict)] if isinstance(hist, list) else None
     s["pumpInRange"] = get(doc, "conduitMedicalDeviceInRange")
     s["phoneInRange"] = get(doc, "conduitInRange")
     s["stats"] = tuple(num(get(doc, k), -1) for k in
@@ -604,6 +621,8 @@ COLORS = {
     "low": "#d32f2f", "high": "#f9a825", "high_fg": "#101418",
     "alarm": "#d32f2f", "link": "#ef6c00", "stale": "#ef6c00", "pump": "#37474f",
     "band": "#17301f",     # 70-180 behind the trend line
+    "panel": "#1b2229",    # the alarm log button
+    "alarm_btn": "#ff6b6b",  # its text: red, readable on the dark background
 }
 
 
@@ -642,6 +661,7 @@ class Window:
         self._menu()
 
         bg, fg, dim = COLORS["bg"], COLORS["fg"], COLORS["dim"]
+        C_PANEL = COLORS["panel"]
         top = self.top = tk.Frame(root, bg=bg)
         top.pack(fill="x", padx=16, pady=(12, 0))
         self.sg = tk.Label(top, text="---", font=self.font_sg, bg=bg, fg=fg, anchor="w")
@@ -652,18 +672,28 @@ class Window:
         unit_row = tk.Frame(root, bg=bg)
         unit_row.pack(fill="x", padx=16)
         tk.Label(unit_row, text="mg/dL", font=self.font_text, bg=bg, fg=dim).pack(side="left")
+        # The alarm log, on the unit's row: a click swaps the pump values
+        # below for the last alarms CareLink holds, another click swaps back,
+        # as a press of the display's switch does on its main screen.
+        self.alarm_btn = tk.Label(unit_row, text="\u26a0 Alarms", font=self.font_small_bold, bg=C_PANEL,
+                                  fg=COLORS["alarm_btn"], padx=8, pady=1, cursor="hand2")
+        self.alarm_btn.pack(side="right")
+        self.alarm_btn.bind("<Button-1>", lambda e: self._toggle_alarms())
+        self.show_alarms = False
         # While there is no reading, what it last WAS - bracketed, so it can
         # never pass for a current one at a glance.
         self.prev = tk.Label(unit_row, text="", font=self.font_text, bg=bg, fg=dim)
-        self.prev.pack(side="right")
+        self.prev.pack(side="right", padx=(0, 16))
 
         self.banner = tk.Label(root, text="", font=self.font_banner, bg=bg, fg=fg,
                                wraplength=480, justify="center", pady=6)
         self.banner.pack(fill="x", padx=16, pady=(8, 0))
         root.bind("<Configure>", lambda e: self.banner.configure(wraplength=max(200, root.winfo_width() - 40)))
 
-        info = tk.Frame(root, bg=bg)
+        info = self.info = tk.Frame(root, bg=bg)
         info.pack(fill="x", padx=16, pady=(10, 0))
+        # In the pump values' place while the alarm log is on.
+        self.alarms = tk.Frame(root, bg=bg)
         self.insulin = self._kv(info, "Act. insulin", 0)
         self.battery = self._kv(info, "Pump battery", 1)
         self.reservoir = self._kv(info, "Reservoir", 2)
@@ -764,6 +794,39 @@ class Window:
             self.cfg["proxy"] = proxy
             self._save()
             self.wake.set()
+
+    def _toggle_alarms(self):
+        self.show_alarms = not self.show_alarms
+        if self.show_alarms:
+            self.info.pack_forget()
+            self.alarms.pack(fill="x", padx=16, pady=(10, 0), after=self.banner)
+        else:
+            self.alarms.pack_forget()
+            self.info.pack(fill="x", padx=16, pady=(10, 0), after=self.banner)
+        self.alarm_btn.configure(text="\u26a0 Alarms \u2715" if self.show_alarms else "\u26a0 Alarms")
+        self._fill_alarms()
+
+    def _fill_alarms(self):
+        """The last alarms, in the pump values' place; refreshed with each draw."""
+        if not self.show_alarms:
+            return
+        tk, C = self.tk, COLORS
+        for w in self.alarms.winfo_children():
+            w.destroy()
+        s = self.model.state
+        hist = s.get("alarmHistory") if s else None
+        if hist is None or not hist:
+            msg = ("No data yet." if not s else
+                   "The proxy sends no alarm history. Update the proxy." if hist is None else "No alarms")
+            tk.Label(self.alarms, text=msg, font=self.font_text, bg=C["bg"], fg=C["fg"]).grid(row=0, column=0, sticky="w")
+            return
+        for r, (when, kind, text) in enumerate(alarm_rows(hist)):
+            tk.Label(self.alarms, text=when, font=self.font_small, bg=C["bg"],
+                     fg=C["dim"]).grid(row=r, column=0, sticky="w", padx=(0, 10))
+            tk.Label(self.alarms, text=kind, font=self.font_small_bold, bg=C["bg"],
+                     fg=C["alarm_btn"] if kind == "alarm" else C["stale"]).grid(row=r, column=1, sticky="w", padx=(0, 10))
+            tk.Label(self.alarms, text=text, font=self.font_small, bg=C["bg"], fg=C["fg"],
+                     anchor="w").grid(row=r, column=2, sticky="w")
 
     def _show_raw(self):
         tk = self.tk
@@ -876,6 +939,7 @@ class Window:
         else:
             self.updated.configure(text="Updated now" if age < 60 else "Updated %s ago" % age_text(age))
         self.clock.configure(text=time.strftime("%H:%M", time.localtime(m.now())))
+        self._fill_alarms()
         self._draw_trend()
 
     def _draw_trend(self):

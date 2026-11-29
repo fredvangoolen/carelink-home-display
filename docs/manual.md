@@ -255,8 +255,10 @@ Your helper installs it (instructions in
 and the gateway's address. *Monitor → Test sound* lets you hear the alarm tone.
 It shows the same messages as the table above, but only while the computer
 is on and awake: a sleeping computer shows nothing. Its chart shows the last
-12 hours; click it, or *3 h* above it, for 3. The page below works the same
-way.
+12 hours; click it, or *3 h* above it, for 3. The red *⚠ Alarms* on the
+*mg/dL* line shows the last 5 alarms in place of the pump values, as a short
+press does on the display; click it again for the values. The page below
+works the same way.
 
 For a quick look from any computer or phone at home there is also a page in
 the browser: `http://` followed by the gateway's name and `:8081/display`, for

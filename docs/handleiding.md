@@ -271,7 +271,9 @@ gratis is, en het adres van de gateway. Met *Monitor → Test sound* hoor je
 de alarmtoon. Het toont dezelfde meldingen als de tabel hierboven, maar
 alleen zolang de computer aan staat en niet slaapt: een slapende computer
 toont niets. De grafiek toont de laatste 12 uur; klik erop, of op *3 h*
-erboven, voor 3 uur. De pagina hieronder werkt net zo.
+erboven, voor 3 uur. De rode knop *⚠ Alarms* rechts op de regel van *mg/dL* toont de laatste
+5 alarmen in plaats van de pompgegevens, zoals kort indrukken op het display;
+nog eens klikken toont de gegevens weer. De pagina hieronder werkt net zo.
 
 Om snel even te kijken vanaf een computer of telefoon thuis is er ook een
 pagina in de browser: `http://`, de naam van de gateway en `:8081/display`,
