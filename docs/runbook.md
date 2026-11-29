@@ -311,7 +311,7 @@ Two things say which link in the chain pump → phone → CareLink → proxy →
 | --- | --- | --- |
 | *No sensor data since …* | sensor, pump, or the patient's phone not uploading; clears itself | *Login successful*, last data recent |
 | *No new reading for …* | everything answers, but the reading has not changed for 20 minutes: the patient's phone app, or a proxy stuck on one fetch | if the phone is fine: restart the proxy |
-| *Proxy has no data* | the Pi cannot reach CareLink: its own internet connection, or a CareLink outage | *Logged in, but no data from CareLink*, with the reason; it retries every minute |
+| *Proxy has no data* | the proxy answers with an empty body: the Pi's own internet connection, a CareLink outage, a failed CareLink request (HTTP 500, 2026-11-14), a token refresh failing while the status page still says *Login successful* (2026-11-15, two Pis on one account), and, as reported by a user, the pump out of range of the phone for a long time (not yet seen in a log) | *Logged in, but no data from CareLink*, with the reason; it retries every minute |
 | *CareLink login needed* | the token: CareLink refused it | *Valid token required*; *refused the token refresh* means a renewal is needed |
 | *No link to proxy* | the display is on the WiFi but cannot reach the Pi: the Pi is down, or the network keeps devices apart | the page does not open either, or it does and the network is the problem: check the Signal row on *Device & Network* |
 | *No WiFi - see Network* | the display joins no WiFi at all (plan A nor plan B) | unaffected; check the WiFi name and *Signal* on *Device & Network* |

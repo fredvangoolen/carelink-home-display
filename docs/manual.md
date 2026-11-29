@@ -207,7 +207,7 @@ says why. It appears only after about 15 minutes, so a short gap never shows.
 | *No sensor data since 13:40* | the sensor, the pump or the patient's phone has not sent a reading since that time | nothing; it clears itself. If it lasts, check the patient's phone |
 | *Pump suspended* (or another pump message) | the pump says why there is no reading, for example it is disconnected; this replaces *No sensor data* | nothing, unless it lasts longer than expected |
 | *No new reading for …* | everything answers, but the reading has not changed | check the patient's phone and its MiniMed app |
-| *Proxy has no data* | the gateway cannot reach CareLink | check that your internet works; the gateway tries again every minute |
+| *Proxy has no data* | the gateway gets no data from CareLink. Possible causes: the home internet is down; CareLink itself has an outage; the pump has been out of reach of the patient's phone for a long time (or the phone is off or offline); now and then a CareLink login problem the gateway does not recognise as one | check that your internet works, and whether the patient's phone is near the pump and online; the gateway tries again every minute. If it lasts with all of that fine, call your helper |
 | *CareLink login needed* | CareLink wants a new sign-in | call your helper (see below) |
 | *Please charge* (whole screen, with an empty battery) | the display's battery is too low to use the WiFi; it has stopped updating | plug in the USB cable: it starts updating again within seconds |
 | *No WiFi - see Network* | the display cannot join the WiFi | flick to *Device & Network*: check the WiFi name, and that *Signal* is not *weak*; move the display closer to the router or check the router is on |

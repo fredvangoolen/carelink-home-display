@@ -40,7 +40,7 @@ Everything except the alarm texts (from `faults.cpp`) and the pump banners
 | *No sensor data for N days* | The same, past a day, where a clock time would be ambiguous | As above |
 | *No sensor data* | The same, with no reading seen since the board started (or no valid clock), so no time to name | As above |
 | *CareLink login needed* | The proxy answered with no data and its status page says *Valid token required*. Someone has to sign in again | 3 polls in a row |
-| *Proxy has no data* | The proxy answered with an empty body and gave no reason: usually its own internet or a CareLink outage | 3 polls in a row |
+| *Proxy has no data* | The proxy answered with an empty body and gave no reason: its own internet, a CareLink outage or failed request, a token refresh failing unnoticed, or (reported, not yet logged) the pump out of range of the phone for a long time. Deliberately not worded as one cause: it has several | 3 polls in a row |
 | *No WiFi - see Network* | No WiFi network joined at all, plan A nor plan B. *Device & Network* shows WiFi *none* | 3 counted failures. The quick looks at 60/60/60/120 s after a failed join do not count |
 | *Update failed - see Network* | The poll never finished: the display's watchdog cut it off after 3 minutes, or it crashed. Usually a WiFi too weak to work with; see below | 3 in a row (each one counts) |
 | *No link to proxy* | Joined the WiFi, but no HTTP answer from the proxy | 3 polls in a row |
