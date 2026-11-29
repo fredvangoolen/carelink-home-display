@@ -384,6 +384,80 @@ wake instead of every wake (~4.28 s → ~2.9 s). M5's own factory firmware
 clears once per ten updates, so once per wake is likely conservative — though
 its device never sleeps, so its panel controller keeps state ours loses.
 
+### Energy: where it probably goes, and what could be done (not yet investigated)
+
+An analysis from 2026-11-29, for later; nothing below has been measured or
+changed. It starts from the timings above and the handout's 4-5 days on
+battery.
+
+**One cycle**: boot and power latch ~0.2 s, panel clear and redraw ~2.3 s,
+WiFi join (cached channel and BSSID) ~1.2 s, `nohistory` + `trend12h` 0.1-0.3 s;
+about 4.3 s every 300 s, 12-16 s when it scans or moves to plan B. Then deep
+sleep, watched by the timer, ext1 (down) and the ULP (up and press, every
+50 ms).
+
+**Rough budget, assumed currents**: 4.3 s awake at perhaps 60-100 mA is
+20-35 mAh a day. The battery is about 390 mAh; 4-5 days means 80-95 mAh a
+day. The gap, 50-70 mAh a day, is a steady 2-3 mA, far more than the ESP32's
+deep sleep (microamps) or the ULP at 50 ms (a few microamps at most). If that
+holds, the board itself in deep sleep (power latch, regulators, panel, RTC)
+uses most of the battery, and shaving awake time changes little. That is the
+600 s question above.
+
+| # | Change | Gain | Trade-off |
+|---|---|---|---|
+| 1 | Measure first: an INA219 in the battery lead, or a 600 s test build for a day | decides which of the rest are worth doing | an evening; no risk |
+| 2 | No panel clear on every wake: draw over the last image, a full clear every N cycles | 2.3 s -> ~1 s, about -30 % awake time; a wake that hangs then leaves the last reading instead of a blank panel | ghosting (every 12th ghosted badly in the MicroPython build); N to be found by eye, perhaps 3-4 |
+| 3 | CPU at 80 MHz instead of 240 (`setCpuFrequencyMhz`) | tens of mA less over the whole wake | drawing and parsing take milliseconds longer; WiFi needs at least 80 MHz |
+| 4 | Light sleep with GPIO wake during the 15 s switch session, instead of the busy loop | the session costs ~0.5 mAh per use now, then almost nothing | only matters with frequent use; more complex wake handling |
+| 5 | Switch the board off between polls and let the BM8563's alarm switch it on again | the big lever if sleep current dominates: mA to microamps, perhaps 2-3x battery life | the side switch can no longer wake an off board (only the power button can), undoing 0.12's press wake; every wake a cold boot, so the RTC snapshot, counters and alarm list must go to flash each cycle (wear); the watchdog and brownout paths need rethinking |
+| 6 | Static IP instead of DHCP | perhaps 0.2-0.5 s of WiFi | breaks on another network and on plan B; has to be configured |
+| 7 | ULP at 80-100 ms | microamps | short taps missed more easily |
+| 8 | Poll every 600 s | halves the awake energy | readings up to 10 min old for a 5-minute CGM: not recommended |
+| 9 | Lower WiFi transmit power | a little less while sending | worse at weak spots (-88 dBm at the debug desk): not recommended |
+
+Already right: the radio goes off before drawing, the channel, BSSID and
+proxy address are cached, there is no awake window after a poll, and every
+wake source is hardware or the ULP, never the main CPU polling.
+
+**Order if this is picked up**: measure (1); 80 MHz (3), low risk; the panel
+clear (2) if awake time turns out to matter; board power-off (5) only if
+sleep current dominates, and only as a deliberate choice, since it costs the
+press wake. Leave the ULP period and the 300 s poll alone.
+
+**Measurement plan with a Nordic PPK2** (Power Profiler Kit II), for when
+one is at hand; nothing of it is built yet.
+
+- **Wiring, source mode (preferred).** The CoreInk's internal battery
+  disconnected; the PPK2 powers the board at 3.7-4.0 V through `BAT` (pin 2)
+  and `GND` (pin 1) of the CoreInk bus, reachable on the Proto Base header,
+  and measures at the same time. No battery involved, no charging, and the
+  voltage can be set, a nearly empty one included (the *Please charge*
+  path). The alternative, ampere-meter mode in series with the real
+  battery, also needs the battery lead broken.
+- **No USB while measuring.** A cable on the CoreInk powers the board and
+  makes the reading worthless: flash, unplug, measure. That step stays
+  manual unless a switchable USB hub is added.
+- **Phase markers.** A test build toggles a free pin (G25 or G26, on the
+  Proto Base header) at each phase - WiFi on, fetch, drawing, sleep - into
+  the PPK2's logic inputs, which it records beside the current. Each slice
+  of the trace gets a label without a serial cable.
+- **Automation.** The PPK2 is scriptable over USB from the desktop with the
+  open-source Python package `ppk2-api` (to be checked against the device
+  first; Nordic's own Power Profiler app is a GUI). A script measures
+  unattended for hours, reduces the 100 kHz samples as it goes, and reports:
+  sleep current between wakes; charge per poll cycle, split by phase; the
+  cost of a switch session and of a press wake; a projected battery life for
+  390 mAh.
+- **What to compare**, an hour or two each: the release build; 80 MHz; the
+  panel cleared every 4th wake; the ULP at 50 and 100 ms. The sleep current
+  decides whether option 5 (board off between polls) is worth its cost.
+- An INA219 inside the Proto Base was considered: it fits (about 23 x 20 mm
+  in 56 x 40 mm), but it must sit in series with the cell, which also means
+  the internal battery disconnected and a cell in the base, and it needs a
+  separate logger, since the CoreInk cannot sample it while asleep. With the
+  standard 0.1 ohm shunt it resolves ~0.1 mA. The PPK2 is the simpler route.
+
 ### Power hold, from reset
 
 The rail is latched by GPIO12 and coasts only briefly with it floating, so
