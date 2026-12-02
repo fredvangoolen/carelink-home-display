@@ -372,6 +372,9 @@ init) causes it was not found out; either way a wake without the clear
 ghosts. So every wake keeps the clear, the switch's included, and the
 redraws within a session stay as they are.
 
+Background on ghosting, and a reading of M5GFX that points at the
+controller's old-image buffer as the cause: [e-paper-ghosting.md](e-paper-ghosting.md).
+
 Estimated cost, for the record: the clear is ~1.9 s awake per wake (measured); at an
 assumed ~50 mA that is ~0.03 mAh, so ~7-8 mAh a day over 288 polls (about a
 tenth of the battery) and under 1 % for the switch wakes. Not current
