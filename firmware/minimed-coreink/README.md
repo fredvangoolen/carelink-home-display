@@ -358,6 +358,25 @@ and a black/white conditioning flush on cold boot were tried on hardware and
 neither helped; only the per-wake clear did. It costs ~1.9 s (2.35 s -> 4.28 s
 per cycle), which is worth paying.
 
+**Tried again on 2026-12-02, and given up again: no clear on a wake by the
+switch.** The idea: inside a switch session tens of redraws in a row, all
+without a clear, ghost only faintly (only the inverted band of a reading
+above 180 leaves a trace on the next screen), so a flick or press from
+sleep could draw over the last image too, and only the scheduled poll
+would clear. On hardware the ghosting after such a wake was very visible,
+straight away. What differs is not what was drawn but how long the image
+had stood: seconds between redraws within a session, minutes of deep sleep
+before a wake. Whether the panel itself (the image settling while it
+stands) or the controller (its old-image buffer lost over sleep and
+init) causes it was not found out; either way a wake without the clear
+ghosts. So every wake keeps the clear, the switch's included, and the
+redraws within a session stay as they are.
+
+Estimated cost, for the record: the clear is ~1.9 s awake per wake (measured); at an
+assumed ~50 mA that is ~0.03 mAh, so ~7-8 mAh a day over 288 polls (about a
+tenth of the battery) and under 1 % for the switch wakes. Not current
+measurements: see the PPK2 plan below.
+
 ## Measured on this board
 
 | | |
@@ -407,7 +426,7 @@ uses most of the battery, and shaving awake time changes little. That is the
 | # | Change | Gain | Trade-off |
 |---|---|---|---|
 | 1 | Measure first: an INA219 in the battery lead, or a 600 s test build for a day | decides which of the rest are worth doing | an evening; no risk |
-| 2 | No panel clear on every wake: draw over the last image, a full clear every N cycles | 2.3 s -> ~1 s, about -30 % awake time; a wake that hangs then leaves the last reading instead of a blank panel | ghosting (every 12th ghosted badly in the MicroPython build); N to be found by eye, perhaps 3-4 |
+| 2 | No panel clear on every wake: draw over the last image, a full clear every N cycles | 2.3 s -> ~1 s, about -30 % awake time; a wake that hangs then leaves the last reading instead of a blank panel | ghosting (every 12th ghosted badly in the MicroPython build); a single wake without the clear already ghosted very visibly (2026-12-02, above), so probably not viable |
 | 3 | CPU at 80 MHz instead of 240 (`setCpuFrequencyMhz`) | tens of mA less over the whole wake | drawing and parsing take milliseconds longer; WiFi needs at least 80 MHz |
 | 4 | Light sleep with GPIO wake during the 15 s switch session, instead of the busy loop | the session costs ~0.5 mAh per use now, then almost nothing | only matters with frequent use; more complex wake handling |
 | 5 | Switch the board off between polls and let the BM8563's alarm switch it on again | the big lever if sleep current dominates: mA to microamps, perhaps 2-3x battery life | the side switch can no longer wake an off board (only the power button can), undoing 0.12's press wake; every wake a cold boot, so the RTC snapshot, counters and alarm list must go to flash each cycle (wear); the watchdog and brownout paths need rethinking |
