@@ -63,10 +63,10 @@ static const int TREND_SLOTS     = 36;
 static const int TREND_SLOTS_12H = 144;
 static const int TREND_STEP_S    = 300;
 
-// The alarm screen (a short press on the main screen): the last alarms
-// CareLink holds, from the proxy's "alarmHistory" in nohistory, newest first.
+// The alarm screen (a short press on the main screen): the last alarms,
+// from the proxy's "alarmHistory" in nohistory, newest first.
 // Must match ALARM_HISTORY in proxy/carelink_client2_proxy.py.
-static const int ALARM_HISTORY = 5;
+static const int ALARM_HISTORY = 10;
 struct AlarmRec {
   char    id[8];       // faultId as sent ("84"); fault_str() pads it
   uint8_t isAlarm;     // type ALARM (1) or ALERT (0)

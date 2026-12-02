@@ -144,9 +144,13 @@ The full record carries `notificationHistory` with `activeNotifications` and
 `clearedNotifications`; on 2026-11-29 the cleared list held the last 5, each
 with `faultId`, `dateTime` (local wall clock), `type` (`ALARM` or `ALERT`),
 `triggeredDateTime` and a `cleared` block. `nohistory` drops the whole
-object but serves `alarmHistory` instead: both lists merged, duplicates
-(same `faultId` and `dateTime`) dropped, newest first, the first 5, as
-`{"faultId", "dateTime", "type"}`. The display's *LAST ALARMS* screen reads
+object but serves `alarmHistory` instead, newest first, as `{"faultId",
+"dateTime", "type"}`. CareLink holds only the last few (5 that day, 4 on
+2026-12-02), so since 2026-12-02 the proxy keeps its own log
+(`alarmlog.json` beside the token file, up to 50) and serves the newest 10
+from it. One notification is one entry, keyed by `faultId` and
+`triggeredDateTime` (its `dateTime` moves to the clearing time once it is
+cleared); the cleared version replaces the active one. The display's *LAST ALARMS* screen reads
 it. Seen that day after a battery change: 84, 58, 84 (12:12), 104 (11:36),
 802 (the evening before).
 

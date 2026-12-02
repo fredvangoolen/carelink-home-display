@@ -181,33 +181,91 @@ def on_sigterm(signum, frame):
 #################################################
 # Get only essential data from json
 #################################################
-# The display's alarm screen: the last notifications CareLink holds, newest
-# first, as "alarmHistory" in nohistory: [{"faultId": "84", "dateTime":
+# The display's alarm screen: the last notifications, newest first, as
+# "alarmHistory" in nohistory: [{"faultId": "84", "dateTime":
 # "2026-11-29T12:12:41", "type": "ALARM"}, ...]. faultId as CareLink sends
 # it (a plain number; the frontends pad it to three digits), dateTime the
 # pump's local wall clock, read like lastAlarm.dateTime. Must match
 # ALARM_HISTORY in firmware/minimed-coreink/types.h.
-ALARM_HISTORY = 5
+#
+# CareLink holds only the last few (5 on 2026-11-29, 4 on 2026-12-02), so
+# the proxy keeps its own log of what it has seen (ALARM_LOGFILE, beside the
+# token file) and serves the newest ALARM_HISTORY from that. One
+# notification is one entry: keyed by its faultId and when it was raised
+# (triggeredDateTime; dateTime moves to the clearing time once it is
+# cleared), the newest version of it winning.
+ALARM_HISTORY = 10
+ALARM_LOG_KEEP = 50
+ALARM_LOGFILE = "alarmlog.json"
+alarm_log = {}          # key -> {"faultId", "dateTime", "type"}
+alarm_log_path = None
+alarm_log_lock = threading.Lock()
 
-def alarm_history(patient):
-   nh = patient.get("notificationHistory")
+def _alarm_entries(patient):
+   nh = patient.get("notificationHistory") if isinstance(patient, dict) else None
    if not isinstance(nh, dict):
       return None
    items = []
+   # Cleared last: the cleared version of a notification replaces its active one.
    for key in ("activeNotifications", "clearedNotifications"):
       for n in nh.get(key) or []:
          if isinstance(n, dict) and n.get("faultId") is not None and n.get("dateTime"):
-            items.append({"faultId": str(n["faultId"]),
-                          "dateTime": str(n["dateTime"]),
-                          "type": str(n.get("type") or "")})
-   # The same notification can sit in both lists while it is being cleared.
-   seen, unique = set(), []
-   for n in sorted(items, key=lambda n: n["dateTime"], reverse=True):
-      k = (n["faultId"], n["dateTime"])
-      if k not in seen:
-         seen.add(k)
-         unique.append(n)
-   return unique[:ALARM_HISTORY]
+            raised = n.get("triggeredDateTime") or n["dateTime"]
+            items.append(("%s@%s" % (n["faultId"], raised),
+                          {"faultId": str(n["faultId"]),
+                           "dateTime": str(n["dateTime"]),
+                           "type": str(n.get("type") or "")}))
+   return items
+
+def alarm_log_load(path):
+   global alarm_log, alarm_log_path
+   alarm_log_path = path
+   try:
+      with open(path) as f:
+         data = json.load(f)
+      if isinstance(data, dict):
+         alarm_log = {k: v for k, v in data.items()
+                      if isinstance(v, dict) and v.get("faultId") and v.get("dateTime")}
+      log.info("Alarm log: %d entries from %s" % (len(alarm_log), path))
+   except FileNotFoundError:
+      pass
+   except (OSError, ValueError) as e:
+      log.warning("Alarm log %s unreadable, starting empty: %s" % (path, e))
+
+def alarm_log_update(patient):
+   """Merges CareLink's notifications into the log; saves it when it changed."""
+   items = _alarm_entries(patient)
+   if not items:
+      return
+   with alarm_log_lock:
+      changed = False
+      for k, n in items:
+         if alarm_log.get(k) != n:
+            alarm_log[k] = n
+            changed = True
+      if not changed:
+         return
+      keep = sorted(alarm_log.items(), key=lambda kv: kv[1]["dateTime"], reverse=True)[:ALARM_LOG_KEEP]
+      alarm_log.clear()
+      alarm_log.update(keep)
+      if alarm_log_path:
+         try:
+            tmp = alarm_log_path + ".tmp"
+            with open(tmp, "w") as f:
+               json.dump(alarm_log, f)
+            os.replace(tmp, alarm_log_path)
+         except OSError as e:
+            log.warning("Alarm log not saved to %s: %s" % (alarm_log_path, e))
+
+def alarm_history(patient):
+   """The newest ALARM_HISTORY of the log, or None when CareLink sends no
+   notificationHistory and the log is empty (then nohistory leaves it out)."""
+   with alarm_log_lock:
+      entries = list(alarm_log.values())
+   if not entries and _alarm_entries(patient) is None:
+      return None
+   entries.sort(key=lambda n: n["dateTime"], reverse=True)
+   return [dict(n) for n in entries[:ALARM_HISTORY]]
 
 # lastAlarm stays as CareLink sent it after the pump has cleared it, and its
 # dateTime is then the moment it was cleared: a BG Required raised at 23:05
@@ -650,6 +708,7 @@ tokenfile = TOKENFILE if args.tokenfile == None else args.tokenfile
 wait      = UPDATE_INTERVAL if args.wait == None else args.wait
 verbose   = args.verbose
 fallback_pskfile = FALLBACK_PSKFILE if args.fallback_pskfile == None else args.fallback_pskfile
+alarm_log_load(os.path.join(os.path.dirname(os.path.abspath(tokenfile)), ALARM_LOGFILE))
 
 # Logging config (verbose)
 if verbose:
@@ -688,6 +747,7 @@ while True:
             recentData = client.getRecentData()
             if recentData != None and client.getLastResponseCode() == HTTPStatus.OK:
                log.debug("New data received")
+               alarm_log_update(recentData.get("patientData") if isinstance(recentData, dict) else None)
                g_status = STATUS_LOGIN_OK
                g_last_data = time.time()
                g_detail = "Last data from CareLink: %s" % since(g_last_data)

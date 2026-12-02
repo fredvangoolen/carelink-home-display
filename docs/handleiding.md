@@ -186,14 +186,15 @@ een actuele meting binnenkomt.
 De **zijschakelaar** is de enige knop die je nodig hebt: duw hem omlaag voor
 het volgende scherm, omhoog voor het vorige. Op het scherm *Glucose* druk je
 hem kort in voor de laatste alarmen (*Last alarms*: datum, tijd en tekst van
-de laatste 5); nog eens drukken gaat terug. Op het scherm *Trend* toont kort
+de laatste 10). Daar duw je omlaag voor oudere alarmen en omhoog voor
+nieuwere; nog eens drukken gaat terug. Op het scherm *Trend* toont kort
 indrukken 12 uur in plaats van 3; nog eens drukken gaat terug. Indrukken
 werkt altijd, ook als het display slaapt. Het display zelf toont Engelse
 woorden; hieronder staat wat ze betekenen.
 
 | Scherm | Toont |
 |---|---|
-| **Glucose** | de laatste meting, de trendpijl, de actieve insuline (*Act. insulin*), en hoe lang geleden de meting is (*Updated … ago*). Alarmen van de pomp verschijnen hier, met een piep. Kort indrukken toont *Last alarms*, de laatste 5 alarmen en waarschuwingen met hun tijd; staat er *The proxy sends no alarm history*, dan is de gateway nog niet bijgewerkt |
+| **Glucose** | de laatste meting, de trendpijl, de actieve insuline (*Act. insulin*), en hoe lang geleden de meting is (*Updated … ago*). Alarmen van de pomp verschijnen hier, met een piep. Kort indrukken toont *Last alarms*, de laatste 10 alarmen en waarschuwingen met hun tijd (schakelaar bewegen om te scrollen, indrukken om terug te gaan); staat er *The proxy sends no alarm history*, dan is de gateway nog niet bijgewerkt |
 | **Trend** | de laatste 3 uur als lijn (*Last 3 hours*; schakelaar indrukken voor 12 uur, *Last 12 hours*, met elk derde uur onderaan), met streepjeslijnen bij 70 en 180, een fijne stippellijn bij 100 (het streefdoel van de pomp), en de uren onderaan. Op het scherm zijn de zones onder 70 en boven 180 gestippeld; de lege band ertussen is binnen bereik. De schaal past zich aan de metingen aan; gaat een piek boven 200, dan staat rechtsboven tot hoe hoog. De stip is de laatste meting; stopt de lijn voor de rechterrand, dan kwamen er sindsdien geen metingen binnen |
 | **Statistiek** | de laatste 24 uur: tijd binnen bereik (*In range*), erboven (*Above*), eronder (*Below*), en het gemiddelde (*Average*) |
 | **Pomp** | het reservoir, de batterij van de pomp, en hoe lang de sensor al zit |

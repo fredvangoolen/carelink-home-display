@@ -31,8 +31,9 @@ JSON shape is a breaking change for the other side — change both or neither.
   One field is not as CareLink sent it: when `lastSG` is a `NO_DATA_FROM_PUMP`
   entry and `sgs` has a real reading at most 10 minutes older, that reading
   is served as `lastSG` (docs/carelink-api.md, at the end).
-  One field is added: `alarmHistory`, the last 5 notifications CareLink
-  holds, newest first, `[{"faultId": "84", "dateTime": "<local>", "type":
+  One field is added: `alarmHistory`, the last 10 notifications (from the
+  proxy's own log, `alarmlog.json` beside the token: CareLink holds only
+  a few), newest first, `[{"faultId": "84", "dateTime": "<local>", "type":
   "ALARM"|"ALERT"}]`, for the display's alarm screen (`ALARM_HISTORY` in
   the proxy and in `types.h`). An older proxy leaves it out.
   One flag is added: `lastAlarm.cleared: true` when CareLink lists that

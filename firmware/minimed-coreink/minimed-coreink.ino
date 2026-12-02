@@ -1103,13 +1103,13 @@ static const DebugStats *debug_stats = nullptr;
 
 static void compose(int screen, const State &s, const Config &c,
                     bool full_refresh, time_t session_start,
-                    bool trend12h = false) {
+                    bool trend12h = false, int alarm_top = 0) {
   M5.Display.setEpdMode(full_refresh ? epd_mode_t::epd_quality
                                      : epd_mode_t::epd_fast);
   M5Canvas canvas(&M5.Display);
   canvas.setColorDepth(CANVAS_BPP);
   if (canvas.createSprite(PANEL_W, PANEL_H)) {
-    draw_current_screen(canvas, screen, s, c, session_start, trend12h, debug_stats);
+    draw_current_screen(canvas, screen, s, c, session_start, trend12h, debug_stats, alarm_top);
 #if DEBUG_ASCII
     dump_font_metrics(canvas);
     dump_canvas_ascii(canvas);
@@ -1120,7 +1120,8 @@ static void compose(int screen, const State &s, const Config &c,
     // Should not happen here - this build has ~275KB free where MicroPython
     // had a ~55KB largest block - but a slow screen beats a blank one.
     Serial.println("canvas allocation failed, drawing direct");
-    draw_current_screen(M5.Display, screen, s, c, session_start, trend12h, debug_stats);
+    draw_current_screen(M5.Display, screen, s, c, session_start, trend12h, debug_stats,
+                        alarm_top);
   }
 }
 
@@ -1336,7 +1337,7 @@ static void arm_toggle_wake() {
 //
 // A plain struct, where MicroPython had to serialise JSON in and out of RTC
 // memory and re-hydrate it - about 120 lines that simply do not exist here.
-#define RTC_MAGIC 0x4D4D0318u   // bump when the layout changes (alarm history, view, alarmKey)
+#define RTC_MAGIC 0x4D4D0319u   // bump when the layout changes (alarm history, view, alarmKey, alarm_top)
 
 struct RtcState {
   uint32_t magic;
@@ -1359,6 +1360,7 @@ struct RtcState {
   uint8_t  low_power;       // "Please charge" is up; polls wait for a charger
   uint8_t  charge_draws;    // attempts at drawing it since the brownout
   uint8_t  view;            // the sub-view on rtc.screen's panel: alarms, 12 h, debug page
+  uint8_t  alarm_top;       // the alarm list's first shown alarm, while view shows it
   State    snap;
 };
 
@@ -1658,6 +1660,31 @@ static void run_wipe_dialog() {
   Serial.println("wipe: no answer - cancelled");
 }
 
+static void run_poll(const Config &cfg);
+
+// A poll that falls due while someone is using the switch runs inside the
+// session, once the switch has been left alone this long: no wake, so no
+// panel clear, and the screen they are on stays. Without it the poll waited
+// for the session to end and then woke the board, which cleared the panel
+// and jumped to the main screen under the eyes of whoever was reading
+// (2026-12-02).
+static const uint32_t SESSION_POLL_QUIET_MS = 2000;
+// At the end of a session, a poll due within this long is done before the
+// board sleeps, for the same reason: otherwise it comes seconds later.
+static const uint32_t SESSION_POLL_AHEAD_S = 60;
+
+// Runs a due poll inside the session, the panel untouched. True when it
+// brought an alarm that was not showing before: the caller shows the main
+// screen, which is the only one with the alarm banner.
+static bool session_poll(const Config &c) {
+  const bool had_alarm = rtc.snap.alarm_text[0];
+  Serial.println("session: poll due, running it without a redraw");
+  watchdog_arm(CYCLE_MAX_S);
+  run_poll(c);
+  watchdog_off();
+  return rtc.snap.alarm_text[0] && !had_alarm;
+}
+
 // Returns the screen left on display. Each press advances one screen and
 // restarts the window, so a conversation with the device never drops back to
 // sleep mid-flick.
@@ -1665,8 +1692,11 @@ static void run_wipe_dialog() {
 // sleep (the ULP's wake, see arm_press_wake()), to be acted on as a short
 // press on `screen`; nothing is drawn yet. view: in, the sub-view the panel
 // shows on that screen (rtc.view); out, the one it shows when the session ends.
+// alarm_top: likewise the alarm list's first shown alarm (rtc.alarm_top).
+// s is rtc.snap: a poll inside the session (session_poll()) updates it.
 static int run_toggle_session(int screen, const State &s, const Config &c,
-                              time_t session_start, bool woke_on_press, uint8_t &view) {
+                              time_t session_start, bool woke_on_press, uint8_t &view,
+                              uint8_t &alarm_top) {
   install_toggle_irq();
   toggle_take();   // discard the press that woke us; already accounted for
   uint32_t deadline  = millis() + TOGGLE_AWAKE_MS;
@@ -1691,8 +1721,11 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
   // counters, 2 = the last polls. Session-only like the trend's view: every
   // arrival on the info screen starts without them.
   int debug = 0;
-  // The alarm list, shown in place of the main screen. The same rules.
-  bool alarms = false;
+  // The alarm list, shown in place of the main screen. The same rules; on
+  // it a flick scrolls (top: the first alarm shown) and a press leaves it.
+  bool alarms = (screen == SCREEN_MAIN) && view;
+  int top = alarm_top;
+  uint32_t last_input = millis();
 
   if (woke_on_press) {
     // The push that woke the board is a short press on the screen the panel
@@ -1719,11 +1752,12 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
       if (debug) draw = debug == 1 ? SCREEN_DEBUG : SCREEN_HISTORY;
     } else if (screen == SCREEN_MAIN) {
       alarms = !alarms;
+      top = 0;
       if (alarms) draw = SCREEN_ALARMS;
     }
     uint32_t t_draw = millis();
     refresh_battery();
-    compose(draw, s, c, false, session_start, trend12h);
+    compose(draw, s, c, false, session_start, trend12h, top);
     Serial.printf("press wake: screen %d -> view %d, redraw %u ms\n",
                   screen, draw, (unsigned)(millis() - t_draw));
   }
@@ -1733,6 +1767,25 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
     // Holding the switch in on the info screen offers the wipe. Only there:
     // it is the screen that shows the configuration being thrown away.
     bool down = press_down();
+    if (down || toggle_latch || toggle_pressed() || holding) last_input = millis();
+    if (millis() - last_input >= SESSION_POLL_QUIET_MS &&
+        time(nullptr) > TIME_VALID_EPOCH && time(nullptr) >= rtc.next_poll) {
+      uint32_t t_poll = millis();
+      if (session_poll(c)) {
+        screen = SCREEN_MAIN;
+        trend12h = false;
+        debug = 0;
+        alarms = false;
+        refresh_battery();
+        compose(SCREEN_MAIN, s, c, false, session_start);
+        Serial.println("session: the poll brought an alarm - main screen");
+      }
+      // The poll's seconds do not come off the time left to read.
+      deadline += millis() - t_poll;
+      hard_stop += millis() - t_poll;
+      last_input = millis();
+      continue;
+    }
     if (screen != armed_on) { press_armed = false; armed_on = screen; }
     if (!down) press_armed = true;
     // A short press on the trend screen: 3 hours <-> 12 hours, on the
@@ -1747,9 +1800,10 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
       toggle_take();
       press_armed = false;
       alarms = !alarms;
+      top = 0;
       uint32_t t_draw = millis();
       refresh_battery();
-      compose(alarms ? SCREEN_ALARMS : SCREEN_MAIN, s, c, false, session_start);
+      compose(alarms ? SCREEN_ALARMS : SCREEN_MAIN, s, c, false, session_start, false, top);
       Serial.printf("toggle: press -> %s, redraw %u ms%s\n", alarms ? "alarms" : "main",
                     (unsigned)(millis() - t_draw), released ? "" : " (press still held)");
       deadline = millis() + TOGGLE_AWAKE_MS;
@@ -1834,6 +1888,34 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
     // sampled after a redraw the switch may already be back at rest, and the
     // latched direction is then the only record of which way it went.
     int dir = latched ? toggle_latched_dir : toggle_dir_now();
+    if ((latched || dir != 0) && alarms) {
+      // On the alarm list a flick scrolls: down to older alarms, up to newer.
+      // Only a press leaves it.
+      if (dir == 0) dir = SCREEN_FORWARD;
+      uint32_t release_by = millis() + TOGGLE_RELEASE_MAX_MS;
+      while (toggle_pressed() && (int32_t)(release_by - millis()) > 0) delay(10);
+      bool stuck = toggle_pressed();
+      delay(TOGGLE_DEBOUNCE_MS);
+      toggle_take();
+      const int n = s.alarmHistN < ALARM_HISTORY ? s.alarmHistN : ALARM_HISTORY;
+      int want = alarms_clamp_top(top + (dir == SCREEN_FORWARD ? 1 : -1), n);
+      if (want != top) {
+        top = want;
+        uint32_t t_draw = millis();
+        refresh_battery();
+        compose(SCREEN_ALARMS, s, c, false, session_start, false, top);
+        Serial.printf("toggle: alarms scrolled to %d, redraw %u ms\n", top,
+                      (unsigned)(millis() - t_draw));
+      }
+      if (stuck) {
+        Serial.printf("toggle still held after %u ms - ending session\n",
+                      TOGGLE_RELEASE_MAX_MS);
+        break;
+      }
+      deadline = millis() + TOGGLE_AWAKE_MS;
+      delay(10);
+      continue;
+    }
     if (latched || dir != 0) {
       if (dir == 0) dir = SCREEN_FORWARD;
       screen = screen_step(screen, dir);
@@ -1885,6 +1967,20 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
   view = screen == SCREEN_TREND ? (uint8_t)trend12h
        : screen == SCREEN_INFO  ? (uint8_t)debug
        : screen == SCREEN_MAIN  ? (uint8_t)alarms : 0;
+  alarm_top = (uint8_t)(alarms ? top : 0);
+  // A poll due any moment now: done here, with the panel left as it is,
+  // rather than by a wake seconds after the person stopped touching it.
+  if (time(nullptr) > TIME_VALID_EPOCH &&
+      rtc.next_poll - time(nullptr) < (time_t)SESSION_POLL_AHEAD_S) {
+    if (session_poll(c)) {
+      screen = SCREEN_MAIN;
+      view = 0;
+      alarm_top = 0;
+      refresh_battery();
+      compose(SCREEN_MAIN, s, c, false, session_start);
+      Serial.println("session: the poll brought an alarm - main screen");
+    }
+  }
   return screen;
 }
 
@@ -1900,205 +1996,12 @@ static void refresh_battery(void) {
   rtc.snap.battState = battery_state(mv, rtc.snap.battState);
 }
 
-void setup() {
-  release_pad_hold();
-  stop_ulp_wake();
-  Serial.begin(115200);
-
-  // --- Low power (see there): everything before M5.begin(), so the panel
-  // keeps "Please charge" while the board waits.
-  const esp_reset_reason_t reset_reason = esp_reset_reason();
-  bool brownout = (reset_reason == ESP_RST_BROWNOUT);
-#if BROWNOUT_TEST
-  // Bench only: the reset of a flash (or the power button) counts as a
-  // brownout, so the whole path runs on USB. -DBROWNOUT_TEST=1, and
-  // -DLOW_POWER_RESUME_MV=4500 to see it stay. Never leave on a board.
-  if (reset_reason == ESP_RST_POWERON || reset_reason == ESP_RST_EXT) brownout = true;
-#endif
-  if (reset_reason == ESP_RST_DEEPSLEEP && rtc.magic == RTC_MAGIC && rtc.low_power) {
-    int mv = battery_mv_early();
-    if (mv < LOW_POWER_RESUME_MV) {
-      Serial.printf("low power: %d mV, below %d, next check in %u s\n",
-                    mv, LOW_POWER_RESUME_MV, (unsigned)LOW_POWER_CHECK_S);
-      low_power_sleep();
-    }
-    Serial.printf("low power: %d mV - charging, back to polling\n", mv);
-    rtc.low_power = 0;
-    rtc.charge_draws = 0;
-  }
-  if (brownout && rtc.magic == RTC_MAGIC &&
-      (rtc.low_power || rtc.charge_draws >= CHARGE_DRAW_TRIES)) {
-    // Already up (a brownout during a check), or given up on: leave the
-    // panel alone and keep waiting.
-    Serial.println("low power: brownout again, message left as it is");
-    rtc.low_power = 1;
-    low_power_sleep();
-  }
-
-  // Pin the runtime to UTC so mktime()/localtime() are UTC conversions; the
-  // configured offset is applied only when drawing, as main.py does.
-  setenv("TZ", "UTC0", 1);
-  tzset();
-
-  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  // ext1 is the down direction; the ULP is the up direction or the push.
-  bool woke_on_press = (cause == ESP_SLEEP_WAKEUP_ULP) && ulp_woke_on_press();
-  bool woke_up_flick = (cause == ESP_SLEEP_WAKEUP_ULP) && !woke_on_press;
-  bool woke_on_toggle = (cause == ESP_SLEEP_WAKEUP_EXT1) || woke_up_flick;
-  const bool kept = (reset_reason == ESP_RST_DEEPSLEEP || cycle_aborted(reset_reason));
-  bool cold_boot = !kept || rtc.magic != RTC_MAGIC;
-  if (cold_boot) {
-    memset(&rtc, 0, sizeof(rtc));
-    state_init(rtc.snap);
-    rtc.magic = RTC_MAGIC;
-    rtc.screen = SCREEN_MAIN;
-  }
-  debug_stats = &rtc.stats;
-
-  Serial.printf("\ncoreink: power hold at %lld us, reset %d, wake %d, cold %d, cycle %u\n",
-                power_hold_us, (int)reset_reason, (int)cause,
-                (int)cold_boot, rtc.cycle);
-  // What the toggle path would draw from. If this reads empty on a wake, the
-  // secondary screens show "--" and the cause is the snapshot, not the fetch.
-  Serial.printf("snapshot: sg=%d insulin=%.1f resv=%.1f sensor=%d batt=%d ip=%s\n",
-                rtc.snap.sg, rtc.snap.activeInsulin, rtc.snap.reservoirUnits,
-                rtc.snap.sageHours, rtc.snap.batteryPct,
-                rtc.snap.ip[0] ? rtc.snap.ip : "(none)");
-  // First thing after the log line, before anything that could hang -
-  // M5.begin() included. The toggle path switches it off again.
-  watchdog_arm(CYCLE_MAX_S);
-
-  auto mcfg = M5.config();
-  // TRUE, where main_m5coreink.py sets it False - and this is the single
-  // biggest behavioural difference the port turned up.
-  //
-  // Under UIFlow, the FIRMWARE ran its own M5.begin() with default config on
-  // every boot, so the panel was reset and re-initialised each wake for
-  // free; the app's False only suppressed a second, redundant clear. Here
-  // this is the only M5.begin() there is.
-  //
-  // The flag does NOT control the panel reset or init - those happen either
-  // way; in M5Unified it gates exactly one thing, Display.clear(). What that
-  // buys is a known starting image: the whole panel driven white through a
-  // full waveform, which scrubs residue and leaves the controller's old-image
-  // buffer (0x10) matching what is physically on the glass, so the next draw
-  // transitions cleanly from white.
-  //
-  // Without it, residue accumulates until a changed screen is unreadable.
-  // Waveform choice does not substitute: tried on hardware, both the quality
-  // two-pass on every draw and a black/white conditioning flush on cold boot,
-  // and the panel stayed ghosted. Only the per-wake clear fixed it.
-  //
-  // Costs ~1.9s per wake (measured 2.35s -> 4.27s). Still well under the
-  // MicroPython build's 5.26s, and correctness first.
-  mcfg.clear_display = true;
-  M5.begin(mcfg);
-  M5.Display.powerSaveOff();
-
-  Config cfg;
-#if PORTAL_AP_TEST
-  config_read(cfg);
-  Serial.println("PORTAL_AP_TEST - starting setup portal, nothing will be stored");
-  watchdog_off();
-  run_config_portal(cfg, true);
-#endif
-  if (!config_read(cfg)) {
-    // Falls through to AP setup rather than sleeping: appropriate here,
-    // because an unconfigured device is one somebody is standing in front
-    // of. A WiFi FAILURE later does NOT come here - that would strand a
-    // working monitor in setup mode over a transient hiccup.
-    Serial.println("config incomplete - starting setup portal");
-    watchdog_off();
-    run_config_portal(cfg);   // never returns; reboots when saved
-  }
-
-  // --- Toggle wake: redraw from the cached snapshot and go back to sleep.
-  // Deliberately does NOT touch the network. Bringing up WiFi and fetching
-  // would add seconds between the flick and the screen changing, and none of
-  // the screens gains from data a few minutes fresher; the scheduled poll is
-  // what keeps it current.
-  if (woke_on_toggle && !cold_boot) {
-    watchdog_off();
-    // The first step of a session comes from the WAKE CAUSE, not from the
-    // pins: the interrupt handler is not installed yet, and by the time the
-    // levels are sampled the switch has usually sprung back. ext1 is the down
-    // pin and the ULP stores which of its pins was low, so the cause says
-    // which way the flick went.
-    int dir = woke_up_flick ? SCREEN_BACK : SCREEN_FORWARD;
-    rtc.screen = screen_step(rtc.screen, dir);
-    Serial.printf("toggle wake: %s -> screen %d\n",
-                  dir == SCREEN_BACK ? "back" : "fwd", rtc.screen);
-    expire_alarm(rtc.snap, cfg, false);
-    refresh_battery();
-    compose(rtc.screen, rtc.snap, cfg, false, rtc.session_start);
-    rtc.view = 0;   // a flick arrives without a sub-view
-    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start,
-                                    false, rtc.view);
-    sleep_until(rtc.next_poll);   // does not return
-  }
-  if (woke_on_press && !cold_boot) {
-    watchdog_off();
-    // A push from sleep: a short press on the screen the panel shows, which
-    // the session acts on and draws (M5.begin() has wiped the panel).
-    Serial.printf("press wake on screen %d (view %u)\n", rtc.screen, (unsigned)rtc.view);
-    expire_alarm(rtc.snap, cfg, false);
-    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start,
-                                    true, rtc.view);
-    sleep_until(rtc.next_poll);   // does not return
-  }
-  // Every path below ends on the main screen without a sub-view.
-  rtc.view = 0;
-
-  // --- Brownout: the battery cannot carry the radio. Say so, and wait for
-  // a charger instead of polling (see "low power").
-  if (brownout) {
-    rtc.stats.brownout++;
-    if (rtc.charge_draws < 255) rtc.charge_draws++;
-    Serial.printf("brownout: drawing Please charge (try %u), then checking every %u s\n",
-                  (unsigned)rtc.charge_draws, (unsigned)LOW_POWER_CHECK_S);
-    compose(SCREEN_CHARGE, rtc.snap, cfg, true, rtc.session_start);
-    M5.Display.powerSaveOn();
-    rtc.low_power = 1;   // only once it is on the panel
-    low_power_sleep();
-  }
-
-  // --- The previous wake never finished: see "fail-safe". Draw what there
-  // is and sleep, WITHOUT the network: whatever stopped that cycle may well
-  // stop this one too, and a drawn panel now beats a blank one for minutes.
-  // Counts as a failed poll, so three in a row read "Update failed".
-  if (!cold_boot && cycle_aborted(reset_reason)) {
-    if (rtc.aborts < 255) rtc.aborts++;
-    rtc.stats.polls++;   // the one that never finished
-    if (reset_reason == ESP_RST_PANIC) {
-      rtc.stats.crashes++;
-    } else {
-      rtc.stats.watchdog++;
-      rtc.stats.watchdogAt = time(nullptr);
-    }
-    note_link(LINK_ABORTED);
-    note_poll(rtc.wifi_slot, LINK_ABORTED);   // the network it last joined, if any
-    const bool confirmed = link_fault_confirmed();
-    if (confirmed) rtc.snap.link = LINK_ABORTED;
-    rtc.snap.rawLink = LINK_ABORTED;
-    rtc.snap.pollAt = time(nullptr);
-    expire_alarm(rtc.snap, cfg, confirmed);
-    const uint32_t retry_s = rtc.aborts == 1 ? ABORT_RETRY_S : POLL_PERIOD_S;
-    Serial.printf("previous cycle aborted (reset %d, %u in a row, streak %u/%u), "
-                  "redrawing the last reading, next look in %u s\n",
-                  (int)reset_reason, (unsigned)rtc.aborts, (unsigned)rtc.fail_streak,
-                  (unsigned)LINK_FAULT_STREAK, (unsigned)retry_s);
-    rtc.screen = SCREEN_MAIN;
-    rtc.next_poll = time(nullptr) + retry_s;
-    refresh_battery();
-    compose(SCREEN_MAIN, rtc.snap, cfg, true, rtc.session_start);
-    rtc.cycle++;
-    sleep_until(rtc.next_poll);   // does not return
-  }
-
-  // --- Scheduled poll. Always returns to the main screen: it is the view
-  // this device exists for, and the only one that shows the alarm banner.
-  rtc.screen = SCREEN_MAIN;
-
+// One poll: join WiFi, fetch, adopt into rtc.snap, set rtc.next_poll. Draws
+// nothing and does not sleep; the caller does both. Called by the scheduled
+// wake, and from a toggle session when the poll falls due while someone is
+// using the switch (run_toggle_session()), so that one happens without the
+// wake's panel clear and without leaving the screen they are on.
+static void run_poll(const Config &cfg) {
   int64_t t_wifi = esp_timer_get_time();
   int32_t ch = rtc.wifi_channel;
   uint8_t bssid[6];
@@ -2157,17 +2060,12 @@ void setup() {
     // seconds to fail again, at ~4s awake a time, which is a battery fire
     // rather than a skipped cycle.
     //
-    // compose(): M5.begin() has ALREADY cleared the panel to white by this
+    // The redraw: M5.begin() has ALREADY cleared the panel to white by this
     // point, so returning to sleep without drawing leaves the screen blank
     // until some later cycle succeeds. The snapshot is still there and is
-    // still the best information anyone has - draw it.
+    // still the best information anyone has - the caller draws it.
     rtc.next_poll = time(nullptr) + retry_s;
-    refresh_battery();
-    compose(SCREEN_MAIN, rtc.snap, cfg, (rtc.cycle % FULL_REFRESH_EVERY) == 0,
-            rtc.session_start);
-    rtc.cycle++;
-    note_awake();
-    sleep_until(rtc.next_poll);
+    return;
   }
   rtc.wifi_fails = 0;
   String local_ip;
@@ -2429,6 +2327,220 @@ void setup() {
   }
 
   rtc.aborts = 0;
+}
+
+void setup() {
+  release_pad_hold();
+  stop_ulp_wake();
+  Serial.begin(115200);
+
+  // --- Low power (see there): everything before M5.begin(), so the panel
+  // keeps "Please charge" while the board waits.
+  const esp_reset_reason_t reset_reason = esp_reset_reason();
+  bool brownout = (reset_reason == ESP_RST_BROWNOUT);
+#if BROWNOUT_TEST
+  // Bench only: the reset of a flash (or the power button) counts as a
+  // brownout, so the whole path runs on USB. -DBROWNOUT_TEST=1, and
+  // -DLOW_POWER_RESUME_MV=4500 to see it stay. Never leave on a board.
+  if (reset_reason == ESP_RST_POWERON || reset_reason == ESP_RST_EXT) brownout = true;
+#endif
+  if (reset_reason == ESP_RST_DEEPSLEEP && rtc.magic == RTC_MAGIC && rtc.low_power) {
+    int mv = battery_mv_early();
+    if (mv < LOW_POWER_RESUME_MV) {
+      Serial.printf("low power: %d mV, below %d, next check in %u s\n",
+                    mv, LOW_POWER_RESUME_MV, (unsigned)LOW_POWER_CHECK_S);
+      low_power_sleep();
+    }
+    Serial.printf("low power: %d mV - charging, back to polling\n", mv);
+    rtc.low_power = 0;
+    rtc.charge_draws = 0;
+  }
+  if (brownout && rtc.magic == RTC_MAGIC &&
+      (rtc.low_power || rtc.charge_draws >= CHARGE_DRAW_TRIES)) {
+    // Already up (a brownout during a check), or given up on: leave the
+    // panel alone and keep waiting.
+    Serial.println("low power: brownout again, message left as it is");
+    rtc.low_power = 1;
+    low_power_sleep();
+  }
+
+  // Pin the runtime to UTC so mktime()/localtime() are UTC conversions; the
+  // configured offset is applied only when drawing, as main.py does.
+  setenv("TZ", "UTC0", 1);
+  tzset();
+
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  // ext1 is the down direction; the ULP is the up direction or the push.
+  bool woke_on_press = (cause == ESP_SLEEP_WAKEUP_ULP) && ulp_woke_on_press();
+  bool woke_up_flick = (cause == ESP_SLEEP_WAKEUP_ULP) && !woke_on_press;
+  bool woke_on_toggle = (cause == ESP_SLEEP_WAKEUP_EXT1) || woke_up_flick;
+  const bool kept = (reset_reason == ESP_RST_DEEPSLEEP || cycle_aborted(reset_reason));
+  bool cold_boot = !kept || rtc.magic != RTC_MAGIC;
+  if (cold_boot) {
+    memset(&rtc, 0, sizeof(rtc));
+    state_init(rtc.snap);
+    rtc.magic = RTC_MAGIC;
+    rtc.screen = SCREEN_MAIN;
+  }
+  debug_stats = &rtc.stats;
+
+  Serial.printf("\ncoreink: power hold at %lld us, reset %d, wake %d, cold %d, cycle %u\n",
+                power_hold_us, (int)reset_reason, (int)cause,
+                (int)cold_boot, rtc.cycle);
+  // What the toggle path would draw from. If this reads empty on a wake, the
+  // secondary screens show "--" and the cause is the snapshot, not the fetch.
+  Serial.printf("snapshot: sg=%d insulin=%.1f resv=%.1f sensor=%d batt=%d ip=%s\n",
+                rtc.snap.sg, rtc.snap.activeInsulin, rtc.snap.reservoirUnits,
+                rtc.snap.sageHours, rtc.snap.batteryPct,
+                rtc.snap.ip[0] ? rtc.snap.ip : "(none)");
+  // First thing after the log line, before anything that could hang -
+  // M5.begin() included. The toggle path switches it off again.
+  watchdog_arm(CYCLE_MAX_S);
+
+  auto mcfg = M5.config();
+  // TRUE, where main_m5coreink.py sets it False - and this is the single
+  // biggest behavioural difference the port turned up.
+  //
+  // Under UIFlow, the FIRMWARE ran its own M5.begin() with default config on
+  // every boot, so the panel was reset and re-initialised each wake for
+  // free; the app's False only suppressed a second, redundant clear. Here
+  // this is the only M5.begin() there is.
+  //
+  // The flag does NOT control the panel reset or init - those happen either
+  // way; in M5Unified it gates exactly one thing, Display.clear(). What that
+  // buys is a known starting image: the whole panel driven white through a
+  // full waveform, which scrubs residue and leaves the controller's old-image
+  // buffer (0x10) matching what is physically on the glass, so the next draw
+  // transitions cleanly from white.
+  //
+  // Without it, residue accumulates until a changed screen is unreadable.
+  // Waveform choice does not substitute: tried on hardware, both the quality
+  // two-pass on every draw and a black/white conditioning flush on cold boot,
+  // and the panel stayed ghosted. Only the per-wake clear fixed it.
+  //
+  // Costs ~1.9s per wake (measured 2.35s -> 4.27s). Still well under the
+  // MicroPython build's 5.26s, and correctness first.
+  mcfg.clear_display = true;
+  M5.begin(mcfg);
+  M5.Display.powerSaveOff();
+
+  Config cfg;
+#if PORTAL_AP_TEST
+  config_read(cfg);
+  Serial.println("PORTAL_AP_TEST - starting setup portal, nothing will be stored");
+  watchdog_off();
+  run_config_portal(cfg, true);
+#endif
+  if (!config_read(cfg)) {
+    // Falls through to AP setup rather than sleeping: appropriate here,
+    // because an unconfigured device is one somebody is standing in front
+    // of. A WiFi FAILURE later does NOT come here - that would strand a
+    // working monitor in setup mode over a transient hiccup.
+    Serial.println("config incomplete - starting setup portal");
+    watchdog_off();
+    run_config_portal(cfg);   // never returns; reboots when saved
+  }
+
+  // --- Toggle wake: redraw from the cached snapshot and go back to sleep.
+  // Deliberately does NOT touch the network. Bringing up WiFi and fetching
+  // would add seconds between the flick and the screen changing, and none of
+  // the screens gains from data a few minutes fresher; the scheduled poll is
+  // what keeps it current.
+  if (woke_on_toggle && !cold_boot) {
+    watchdog_off();
+    // The first step of a session comes from the WAKE CAUSE, not from the
+    // pins: the interrupt handler is not installed yet, and by the time the
+    // levels are sampled the switch has usually sprung back. ext1 is the down
+    // pin and the ULP stores which of its pins was low, so the cause says
+    // which way the flick went.
+    int dir = woke_up_flick ? SCREEN_BACK : SCREEN_FORWARD;
+    expire_alarm(rtc.snap, cfg, false);
+    if (rtc.screen == SCREEN_MAIN && rtc.view) {
+      // The panel shows the alarm list: the flick scrolls it.
+      const int n = rtc.snap.alarmHistN < ALARM_HISTORY ? rtc.snap.alarmHistN : ALARM_HISTORY;
+      rtc.alarm_top = (uint8_t)alarms_clamp_top(
+          rtc.alarm_top + (dir == SCREEN_FORWARD ? 1 : -1), n);
+      Serial.printf("toggle wake: alarms scrolled to %u\n", (unsigned)rtc.alarm_top);
+      refresh_battery();
+      compose(SCREEN_ALARMS, rtc.snap, cfg, false, rtc.session_start, false, rtc.alarm_top);
+    } else {
+      rtc.screen = screen_step(rtc.screen, dir);
+      Serial.printf("toggle wake: %s -> screen %d\n",
+                    dir == SCREEN_BACK ? "back" : "fwd", rtc.screen);
+      refresh_battery();
+      compose(rtc.screen, rtc.snap, cfg, false, rtc.session_start);
+      rtc.view = 0;   // a flick arrives without a sub-view
+      rtc.alarm_top = 0;
+    }
+    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start,
+                                    false, rtc.view, rtc.alarm_top);
+    sleep_until(rtc.next_poll);   // does not return
+  }
+  if (woke_on_press && !cold_boot) {
+    watchdog_off();
+    // A push from sleep: a short press on the screen the panel shows, which
+    // the session acts on and draws (M5.begin() has wiped the panel).
+    Serial.printf("press wake on screen %d (view %u)\n", rtc.screen, (unsigned)rtc.view);
+    expire_alarm(rtc.snap, cfg, false);
+    rtc.screen = run_toggle_session(rtc.screen, rtc.snap, cfg, rtc.session_start,
+                                    true, rtc.view, rtc.alarm_top);
+    sleep_until(rtc.next_poll);   // does not return
+  }
+  // Every path below ends on the main screen without a sub-view.
+  rtc.view = 0;
+  rtc.alarm_top = 0;
+
+  // --- Brownout: the battery cannot carry the radio. Say so, and wait for
+  // a charger instead of polling (see "low power").
+  if (brownout) {
+    rtc.stats.brownout++;
+    if (rtc.charge_draws < 255) rtc.charge_draws++;
+    Serial.printf("brownout: drawing Please charge (try %u), then checking every %u s\n",
+                  (unsigned)rtc.charge_draws, (unsigned)LOW_POWER_CHECK_S);
+    compose(SCREEN_CHARGE, rtc.snap, cfg, true, rtc.session_start);
+    M5.Display.powerSaveOn();
+    rtc.low_power = 1;   // only once it is on the panel
+    low_power_sleep();
+  }
+
+  // --- The previous wake never finished: see "fail-safe". Draw what there
+  // is and sleep, WITHOUT the network: whatever stopped that cycle may well
+  // stop this one too, and a drawn panel now beats a blank one for minutes.
+  // Counts as a failed poll, so three in a row read "Update failed".
+  if (!cold_boot && cycle_aborted(reset_reason)) {
+    if (rtc.aborts < 255) rtc.aborts++;
+    rtc.stats.polls++;   // the one that never finished
+    if (reset_reason == ESP_RST_PANIC) {
+      rtc.stats.crashes++;
+    } else {
+      rtc.stats.watchdog++;
+      rtc.stats.watchdogAt = time(nullptr);
+    }
+    note_link(LINK_ABORTED);
+    note_poll(rtc.wifi_slot, LINK_ABORTED);   // the network it last joined, if any
+    const bool confirmed = link_fault_confirmed();
+    if (confirmed) rtc.snap.link = LINK_ABORTED;
+    rtc.snap.rawLink = LINK_ABORTED;
+    rtc.snap.pollAt = time(nullptr);
+    expire_alarm(rtc.snap, cfg, confirmed);
+    const uint32_t retry_s = rtc.aborts == 1 ? ABORT_RETRY_S : POLL_PERIOD_S;
+    Serial.printf("previous cycle aborted (reset %d, %u in a row, streak %u/%u), "
+                  "redrawing the last reading, next look in %u s\n",
+                  (int)reset_reason, (unsigned)rtc.aborts, (unsigned)rtc.fail_streak,
+                  (unsigned)LINK_FAULT_STREAK, (unsigned)retry_s);
+    rtc.screen = SCREEN_MAIN;
+    rtc.next_poll = time(nullptr) + retry_s;
+    refresh_battery();
+    compose(SCREEN_MAIN, rtc.snap, cfg, true, rtc.session_start);
+    rtc.cycle++;
+    sleep_until(rtc.next_poll);   // does not return
+  }
+
+  // --- Scheduled poll. Always returns to the main screen: it is the view
+  // this device exists for, and the only one that shows the alarm banner.
+  rtc.screen = SCREEN_MAIN;
+
+  run_poll(cfg);
   // Tested before the increment so cycle 0 - the first draw after a cold
   // boot, which has the splash still on the panel to clear - is a full one.
   refresh_battery();

@@ -1038,11 +1038,13 @@ static void draw_history_screen(LovyanGFX &g, const State &s, const Config &c,
   if (!shown) draw_text(g, "No polls yet", MARGIN, y, FONT_LABEL, COLOR_BLACK);
 }
 
-// The last alarms CareLink holds, newest first: per alarm a line with its
-// date, time and kind, and a line with its text (cut to fit). A pump
-// battery change raises three in a minute, so the list reads like a short
-// story rather than one cryptic code.
-static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c) {
+// The last alarms, newest first (the proxy keeps up to ALARM_HISTORY): per
+// alarm a line with its date, time and kind, and its text wrapped in full
+// below. A pump battery change raises three in a minute, so the list reads
+// like a short story rather than one cryptic code. Ten do not fit on the
+// panel: top is the first one shown, and a flick moves it by one (see
+// run_toggle_session()). The bottom row says which ones are up.
+static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c, int top) {
   g.fillScreen(COLOR_WHITE);
   int y = draw_screen_header(g, "LAST ALARMS");
   int lh = font_height(g, FONT_LABEL);
@@ -1058,8 +1060,19 @@ static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c) {
     draw_text(g, "No alarms", MARGIN, y, FONT_LABEL, COLOR_BLACK);
     return;
   }
-  for (int i = 0; i < s.alarmHistN && i < ALARM_HISTORY; i++) {
+  const int n = s.alarmHistN < ALARM_HISTORY ? s.alarmHistN : ALARM_HISTORY;
+  top = alarms_clamp_top(top, n);
+  const int footer_y = PANEL_H - lh - 2;
+  int last = top - 1;
+  for (int i = top; i < n; i++) {
     const AlarmRec &r = s.alarmHist[i];
+    char text[96];
+    fault_str(r.id, text, sizeof(text));
+    String lines[4];
+    int nl = wrap_text(g, text, PANEL_W - 2 * MARGIN, FONT_LABEL, lines, 4);
+    int need = (lh + 1) * (1 + nl);
+    // Whole alarms only, except the first, which always shows.
+    if (i > top && y + need > footer_y - 2) break;
     // Local wall clock already: the digits as the pump wrote them.
     struct tm at;
     gmtime_r(&r.local, &at);
@@ -1069,12 +1082,17 @@ static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c) {
     draw_kv_row(g, y, when, FONT_LABEL, r.isAlarm ? "alarm" : "alert", FONT_LABEL,
                 COLOR_BLACK);
     y += lh + 1;
-    char text[96];
-    fault_str(r.id, text, sizeof(text));
-    String t = fit_text(g, String(text), FONT_LABEL, PANEL_W - 2 * MARGIN);
-    draw_text(g, t.c_str(), MARGIN, y, FONT_LABEL, COLOR_BLACK);
-    y += lh + 5;
+    for (int k = 0; k < nl; k++, y += lh + 1)
+      draw_text(g, lines[k].c_str(), MARGIN + 6, y, FONT_LABEL, COLOR_BLACK);
+    y += 5;
+    last = i;
   }
+  // Where in the list this is, and which ways a flick goes from here.
+  char pos[32];
+  snprintf(pos, sizeof(pos), "%s %d-%d of %d %s", top > 0 ? "^" : " ",
+           top + 1, last + 1, n, last < n - 1 ? "v" : " ");
+  int pw = text_width(g, pos, FONT_LABEL);
+  draw_text(g, pos, PANEL_W - MARGIN - pw, footer_y, FONT_LABEL, COLOR_BLACK);
 }
 
 // After a brownout: the battery could not carry the WiFi radio. This is
@@ -1115,12 +1133,12 @@ static void draw_charge_screen(LovyanGFX &g, const State &s, const Config &c) {
 
 void draw_current_screen(LovyanGFX &g, int screen, const State &s,
                          const Config &c, time_t session_start, bool trend12h,
-                         const DebugStats *dbg) {
+                         const DebugStats *dbg, int alarm_top) {
   switch (screen) {
     case SCREEN_CHARGE: draw_charge_screen(g, s, c);              break;
     case SCREEN_DEBUG: draw_debug_screen(g, s, c, dbg);            break;
     case SCREEN_HISTORY: draw_history_screen(g, s, c, dbg);        break;
-    case SCREEN_ALARMS: draw_alarms_screen(g, s, c);               break;
+    case SCREEN_ALARMS: draw_alarms_screen(g, s, c, alarm_top);    break;
     case SCREEN_TREND: draw_trend_screen(g, s, c, trend12h);       break;
     case SCREEN_STATS: draw_stats_screen(g, s);                    break;
     case SCREEN_PUMP:  draw_pump_screen(g, s, c);                  break;

@@ -104,8 +104,8 @@ enum { SCREEN_MAIN = 0, SCREEN_TREND = 1, SCREEN_STATS = 2, SCREEN_PUMP = 3,
 static const int SCREEN_DEBUG = 99;
 // The debug screen's second page: the last polls (a second short press).
 static const int SCREEN_HISTORY = 97;
-// The last alarms: a short press on SCREEN_MAIN shows it in its place,
-// another short press or a flick leaves it.
+// The last alarms: a short press on SCREEN_MAIN shows it in its place, a
+// flick scrolls it (down: older), another short press leaves it.
 static const int SCREEN_ALARMS = 96;
 // Not in the rotation either: "Please charge", drawn after a brownout and
 // left on the panel while the board waits for a charger (see setup()).
@@ -133,6 +133,13 @@ int  battery_state(int mv, int prev);   // BATT_*, with hysteresis
 void draw_main_screen(LovyanGFX &g, const State &s, const Config &c);
 // trend12h: the trend screen's 12-hour view instead of its 3-hour one.
 // dbg: the counters for SCREEN_DEBUG; that screen shows "--" without them.
+// alarm_top: the first alarm SCREEN_ALARMS shows (0 = the newest).
 void draw_current_screen(LovyanGFX &g, int screen, const State &s,
                          const Config &c, time_t session_start,
-                         bool trend12h = false, const DebugStats *dbg = nullptr);
+                         bool trend12h = false, const DebugStats *dbg = nullptr,
+                         int alarm_top = 0);
+// The alarm list's first shown alarm, kept within the n there are.
+inline int alarms_clamp_top(int top, int n) {
+  if (top > n - 1) top = n - 1;
+  return top < 0 ? 0 : top;
+}
