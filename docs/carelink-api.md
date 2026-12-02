@@ -215,7 +215,18 @@ entries from 20:59 one evening to 20:59 the next.
 
 Totals that day: 12.38 U in boluses plus 4.13 U auto basal. Extended or
 dual-wave boluses (`deliveredExtendedAmount`) did not occur, so their shape
-is not known. None of the markers is used by any frontend; to show any of it
-(the last bolus, daily totals, meals) the proxy would have to serve a summary
-in `nohistory` or at a URL of its own, as it does for `alarmHistory`.
+is not known. The proxy serves `MEAL`, `INSULIN` and `AUTO_BASAL_DELIVERY` at `/carelink/events`
+(`get_events()`), for the meal and bolus lanes of the desktop's and the
+page's charts: `RECOMMENDED` (and any other activation type, a manual
+bolus included) as `BOLUS`, `AUTOCORRECTION` as `CORRECTION`, the amount
+delivered (fast plus extended), entries with nothing delivered left out.
+`AUTO_BASAL_DELIVERY` as `BASAL` (`bolusAmount`, for the 5 minutes from
+its time). CareLink leaves 5-minute slots out: on 2026-12-02 there were 134
+in 24 hours of 288, one gap of nearly two hours (19:54-21:44) among them,
+so an empty slot on the chart is no proof that nothing was delivered.
+Outside auto mode there are no such markers, and `basal` (empty in auto
+mode) has not been seen filled yet; nothing is drawn then.
+A wizard bolus and its meal carry the same timestamp, to the second; that
+day 2026-12-02 matched the CareLink app's own chart, event for event. The
+other markers are not used.
 

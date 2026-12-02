@@ -33,6 +33,15 @@ const TREND_LABEL_EVERY_12H = 3;   // hour labels over 12 hours: every third hou
 const TREND_Y_FLOOR = 40, TREND_Y_CEIL = 400;   // what the sensor can read
 const TREND_Y_PAD = 10, TREND_Y_STEP = 20;
 const TREND_Y_TOP_PLAIN = 200;   // the narrowest scale's top: not labelled, it would sit on 180
+// Meals and boluses from /carelink/events, in a lane over the chart
+// (insulin: a thin bar per auto correction, and under that row a vial per
+// bolus, apart so neither hides the other) and one under it (meals). Not
+// on the display. The lanes only while the proxy has the URL; the amounts
+// written out in the 3-hour view, on hover in both.
+const EVENT_LANE = 26;
+const CORR_ROW = 18;   // the corrections' row, over the vials
+const BASAL_ROW = 18;  // auto mode's basal, a step bar per 5 minutes, just over the corrections
+const BASAL_MIN_SCALE = 0.05;   // U per 5 minutes at the row's full height, at least
 
 // [ymin, ymax] for readings lo..hi (0 = none), the display's rule: the lower
 // of 70 and lo to the higher of 180 and hi, widened by 10, rounded out to 20,
@@ -57,6 +66,7 @@ const $ = (id) => document.getElementById(id);
 const model = {
   state: null, link: LINK.OK, failStreak: 0, skew: 0, lastGoodSg: 0, lastGoodAt: 0,
   lastPoll: null, answer: "-", raw: "", trend: null, lastGoodStats: null,
+  events: null,     // [{t: epoch, type, amount}] from /carelink/events; null = proxy without it
   alarmSeen: null,  // notificationKey() of the lastAlarm an earlier poll carried
   trendHours: 12,   // the chart's window, 3 or 12; every page load starts at 12 (the display at 3)
 };
@@ -239,6 +249,23 @@ async function fetchTrend() {
   }
 }
 
+// [{t, type, amount}], null on a 404 (an older proxy: no lanes), or
+// undefined on any other failure, which keeps the previous list.
+async function fetchEvents() {
+  try {
+    const r = await fetchWithTimeout("/carelink/events");
+    if (r.status === 404) return null;
+    if (!r.ok) return undefined;
+    const doc = await r.json();
+    if (!doc || !Array.isArray(doc.events)) return undefined;
+    return doc.events
+      .map((e) => ({ t: parseLocal(e && e.t), type: e && e.type, amount: e && e.amount }))
+      .filter((e) => e.t && isNum(e.amount) && ["MEAL", "BOLUS", "CORRECTION", "BASAL"].includes(e.type));
+  } catch (e) {
+    return undefined;
+  }
+}
+
 async function poll() {
   if (polling) return;          // a tab returning mid-poll must not start a second chain
   polling = true;
@@ -301,6 +328,8 @@ async function pollOnce() {
       // blank the chart, and the window's own end keeps it honest.
       const t = await fetchTrend();
       if (t) model.trend = t;
+      const ev = await fetchEvents();
+      if (ev !== undefined) model.events = ev;
     }
   }
   draw();
@@ -446,7 +475,12 @@ function svg(parent, name, attrs, text) {
 function drawTrend() {
   const c = $("chart");
   c.replaceChildren();
-  const W = 600, H = 240, x0 = 0, x1 = W - 44, y0 = 10, y1 = H - 28;
+  // With events, a lane over the plot and one under it; the plot keeps
+  // its height, the picture grows.
+  const ev = model.events, laneTop = ev ? BASAL_ROW + CORR_ROW + EVENT_LANE : 0, laneBot = ev ? EVENT_LANE : 0;
+  const W = 600, H = 240 + laneTop + laneBot, x0 = 0, x1 = W - 44, y0 = 10 + laneTop, y1 = H - 28,
+        yb = y1 - laneBot;
+  c.setAttribute("viewBox", "0 0 " + W + " " + H);
   const hours = model.trendHours;
   const wend = now(), wstart = wend - hours * 3600;
   const t = model.trend;
@@ -460,7 +494,7 @@ function drawTrend() {
   });
   const vals = points.map((p) => p[1]).filter((v) => v);
   const [ymin, ymax] = trendScale(vals.length ? Math.min(...vals) : 0, vals.length ? Math.max(...vals) : 0);
-  const ym = (v) => y1 - (Math.min(Math.max(v, ymin), ymax) - ymin) * (y1 - y0) / (ymax - ymin);
+  const ym = (v) => yb - (Math.min(Math.max(v, ymin), ymax) - ymin) * (yb - y0) / (ymax - ymin);
   svg(c, "rect", { class: "band", x: x0, y: ym(HYPER_MGDL), width: x1 - x0, height: ym(HYPO_MGDL) - ym(HYPER_MGDL) });
   for (const [v, cls] of [[HYPO_MGDL, "lo"], [HYPER_MGDL, "hi"]]) {
     svg(c, "line", { class: cls, x1: x0, x2: x1, y1: ym(v), y2: ym(v) });
@@ -486,6 +520,9 @@ function drawTrend() {
       svg(c, "text", { x: xm(h), y: y1 + 22, "text-anchor": "middle" }, String(hr).padStart(2, "0"));
   }
 
+  if (ev) drawEvents(c, ev, wstart, wend, xm, BASAL_ROW + 11, BASAL_ROW + CORR_ROW + EVENT_LANE / 2 + 2,
+                     BASAL_ROW, yb + EVENT_LANE / 2, hours === 3, x1);
+
   // Broken wherever a slot has no reading; a lone reading is a dot. The big
   // dot marks the newest slot only when it has a reading, as on the display.
   let seg = [], last = null, drawn = 0;
@@ -505,6 +542,66 @@ function drawTrend() {
   if (!drawn)
     svg(c, "text", { x: (x0 + x1) / 2, y: (y0 + y1) / 2, "text-anchor": "middle" },
         !t ? "No trend from proxy" : !have ? "Proxy sends 3 h only" : "No readings in " + hours + " h");
+}
+
+// The pump's amounts as it shows them: units to 0.025, grams whole.
+function eventText(e) {
+  return hhmm(e.t) + "  " + (e.type === "MEAL" ? "meal, " + Math.round(e.amount) + " g carbs"
+    : (e.type === "BOLUS" ? "bolus, " : "auto correction, ") + +e.amount.toFixed(3) + " U");
+}
+
+// The corrections' row centred on yc, the vials' on yi, the basal row's
+// bottom at ybasal, the meals' row centred on ymeal; x1 the plot's right end.
+function drawEvents(c, events, wstart, wend, xm, yc, yi, ybasal, ymeal, labels, x1) {
+  // Basal: one bar per 5 minutes from its time, its height the amount
+  // against the largest in view (at least BASAL_MIN_SCALE). A slot CareLink
+  // left out stays empty.
+  const basal = events.filter((e) => e.type === "BASAL" && e.t + TREND_STEP_S > wstart && e.t <= wend);
+  if (basal.length) {
+    const top = Math.max(BASAL_MIN_SCALE, ...basal.map((e) => e.amount));
+    const hgt = BASAL_ROW - 4;
+    for (const e of basal) {
+      const a = Math.max(xm(e.t), xm(wstart)), b = Math.min(xm(e.t + TREND_STEP_S), xm(wend));
+      const h = Math.max(1, hgt * e.amount / top);
+      const r = svg(c, "rect", { class: "basal", x: a, y: ybasal - h, width: Math.max(0.5, b - a - 0.4), height: h });
+      svg(r, "title", {}, hhmm(e.t) + "  basal, " + +e.amount.toFixed(3) + " U in 5 min");
+    }
+    svg(c, "text", { class: "evlabel", x: x1 + 6, y: ybasal - 2 }, "basal");
+  }
+  const order = { CORRECTION: 0, BOLUS: 1, MEAL: 2 };
+  const shown = events.filter((e) => e.t >= wstart && e.t <= wend && e.type in order)
+    .sort((a, b) => order[a.type] - order[b.type] || a.t - b.t);
+  // A thin dashed line from lane to lane at every meal and bolus (not the
+  // corrections, one every 5 minutes at times), so a meal and its bolus,
+  // which share a timestamp, read as one; under the glucose line, drawn
+  // after this. One line per minute.
+  const lined = new Set();
+  for (const e of shown) {
+    const minute = Math.round(e.t / 60);
+    if (e.type === "CORRECTION" || lined.has(minute)) continue;
+    lined.add(minute);
+    svg(c, "line", { class: "evline", x1: xm(e.t), x2: xm(e.t), y1: yi + 12, y2: ymeal - 11 });
+  }
+  for (const e of shown) {
+    const x = xm(e.t);
+    const g = svg(c, "g", { class: "ev" });
+    svg(g, "title", {}, eventText(e));
+    if (e.type === "CORRECTION") {
+      svg(g, "rect", { class: "corr", x: x - 1.5, y: yc - 7, width: 3, height: 14 });
+    } else if (e.type === "BOLUS") {
+      // A vial: cap, neck, body.
+      svg(g, "rect", { class: "vial", x: x - 3.5, y: yi - 11, width: 7, height: 3 });
+      svg(g, "rect", { class: "vial", x: x - 2.5, y: yi - 8, width: 5, height: 3 });
+      svg(g, "rect", { class: "vial", x: x - 6, y: yi - 5, width: 12, height: 15, rx: 2 });
+      if (labels) svg(g, "text", { class: "evlabel", x: x + 9, y: yi + 5 }, +e.amount.toFixed(3) + " U");
+    } else {
+      // A fork and a knife.
+      svg(g, "path", { class: "meal", d: `M${x - 7} ${ymeal - 9}v5M${x - 4.5} ${ymeal - 9}v5M${x - 2} ${ymeal - 9}v5` +
+        `M${x - 7} ${ymeal - 4}q2.5 3 5 0M${x - 4.5} ${ymeal - 2.5}V${ymeal + 9}` });
+      svg(g, "path", { class: "meal", d: `M${x + 4} ${ymeal + 9}V${ymeal - 9}q4 3 3.5 10h-3.5` });
+      if (labels) svg(g, "text", { class: "evlabel", x: x + 11, y: ymeal + 5 }, Math.round(e.amount) + " g");
+    }
+  }
 }
 
 // The window: the two buttons over the chart, or a click on the chart.

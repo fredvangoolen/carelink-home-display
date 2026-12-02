@@ -56,6 +56,21 @@ JSON shape is a breaking change for the other side — change both or neither.
   hours and toggles with a press of the switch on the trend screen; the
   desktop and the page start at 12 and toggle with "3 h | 12 h" over the
   chart or a click on it.
+- `GET /carelink/events` — meals and boluses from CareLink's `markers`
+  (its last 24 hours), for the desktop's and the page's charts only (not
+  the display): `{"events": [{"t": "<local timestamp>", "type": "MEAL" |
+  "BOLUS" | "CORRECTION" | "BASAL", "amount": grams or units}, ...]}`,
+  oldest first, or 404 without patient data. `BOLUS` is one a person gave
+  (the wizard's `RECOMMENDED`, or manual), `CORRECTION` the pump's
+  `AUTOCORRECTION`, `BASAL` auto mode's micro-basal for the 5 minutes from
+  `t` (`AUTO_BASAL_DELIVERY`; none outside auto mode). Drawn in a lane over
+  the chart (from the top: a basal row of step bars, thin blue bars for
+  corrections, a row of vials for boluses) and one under it (a fork and
+  knife per meal), a dashed line from lane to lane at every meal and
+  bolus, amounts written out in the 3-hour view; a frontend ignores a
+  type it does not know; a 404 (an older proxy) means no lanes,
+  any other failure keeps the previous list. A URL of its own so the
+  display's requests and heap stay as they were.
 - `GET /carelink/fallback` — `{"ssid": ..., "psk": ...}` for the Pi's travel
   hotspot, or 404. The display stores it in WiFi slot 2.
 
@@ -128,7 +143,7 @@ arduino-cli compile --fqbn "$FQBN" --upload -p <port> firmware/minimed-coreink
 Everything builds on `proxy/carelink_client2.py` (`CareLinkClient`):
 
 - `carelink_client2_proxy.py` — the daemon. Serves `GET /` (status),
-  `/carelink`, `/carelink/nohistory`, `/carelink/trend`, `/carelink/trend12h`, `/carelink/fallback`, and `/display`
+  `/carelink`, `/carelink/nohistory`, `/carelink/trend`, `/carelink/trend12h`, `/carelink/events`, `/carelink/fallback`, and `/display`
   (the live page in `proxy/display/`, from a fixed table of four files, with
   a strict CSP: it shows CareLink text on the origin that accepts the token
   POST, so data goes in as text only, never as HTML). When the token is

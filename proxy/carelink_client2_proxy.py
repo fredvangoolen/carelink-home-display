@@ -16,6 +16,8 @@
 #      http://<serveraddr>:8081/carelink/trend     # the last 3 h of readings,
 #                                                  # compact, for the trend screen
 #      http://<serveraddr>:8081/carelink/trend12h  # the same for 12 h
+#      http://<serveraddr>:8081/carelink/events    # meals and boluses, 24 h,
+#                                                  # for the desktop and page charts
 #
 #  Author:
 #
@@ -89,6 +91,7 @@ OPT_NOHISTORY = "nohistory"
 OPT_FALLBACK  = "fallback"
 OPT_TREND     = "trend"
 OPT_TREND12H  = "trend12h"
+OPT_EVENTS    = "events"
 
 # The trend screen's window: 36 readings, 5 minutes apart, 3 hours. The
 # display has no room for the full sgs list (about 38 KB of a 119 KB answer
@@ -443,6 +446,52 @@ def get_trend_data(data, nslots=TREND_SLOTS):
    return {"end": end_stamp, "step": TREND_STEP_S, "sg": slots}
 
 
+def get_events(data):
+   # {"events": [{"t": "<local timestamp>", "type": "MEAL"|"BOLUS"|"CORRECTION"|"BASAL",
+   #              "amount": grams or units}, ...]}, oldest first, or None
+   # without patient data. From CareLink's markers (the last 24 hours; see
+   # docs/carelink-api.md, Insulin), for the desktop's and the page's charts:
+   # MEAL is carbohydrates entered, BOLUS any bolus a person started (the
+   # wizard's RECOMMENDED, or a manual one), CORRECTION the pump's own
+   # AUTOCORRECTION, BASAL auto mode's micro-basal for the 5 minutes from
+   # that time (AUTO_BASAL_DELIVERY; none at all outside auto mode, and
+   # CareLink leaves slots out, so a gap is no proof of no delivery). A URL
+   # of its own, not part of /carelink/trend*, so the
+   # display's requests and heap stay as they were. Timestamps are local
+   # wall clock, like sgs (parse_local).
+   if not (isinstance(data, dict) and isinstance(data.get("patientData"), dict)):
+      return None
+   markers = data["patientData"].get("markers")
+   events = []
+   for m in markers if isinstance(markers, list) else []:
+      if not isinstance(m, dict) or parse_local(m.get("timestamp")) is None:
+         continue
+      dv = m.get("data")
+      dv = dv.get("dataValues") if isinstance(dv, dict) else None
+      if not isinstance(dv, dict):
+         continue
+      try:
+         if m.get("type") == "MEAL":
+            kind, amount = "MEAL", float(dv.get("amount") or 0)
+         elif m.get("type") == "INSULIN":
+            # Strings, in units. A dual or square wave adds an extended
+            # part (not yet seen, docs/carelink-api.md); counted with it.
+            kind = "CORRECTION" if dv.get("activationType") == "AUTOCORRECTION" else "BOLUS"
+            amount = float(dv.get("deliveredFastAmount") or 0) + \
+                     float(dv.get("deliveredExtendedAmount") or 0)
+         elif m.get("type") == "AUTO_BASAL_DELIVERY":
+            kind, amount = "BASAL", float(dv.get("bolusAmount") or 0)
+         else:
+            continue
+      except (TypeError, ValueError):
+         continue
+      if amount <= 0:      # a bolus cancelled before any delivery
+         continue
+      events.append({"t": m["timestamp"][:19], "type": kind, "amount": round(amount, 3)})
+   events.sort(key=lambda e: e["t"])
+   return {"events": events}
+
+
 def since(t):
    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "this start"
 
@@ -579,6 +628,18 @@ class MyServer(BaseHTTPRequestHandler):
          trend = get_trend_data(recentData, TREND_SLOTS_12H if long else TREND_SLOTS)
          if trend:
             response = json.dumps(trend, separators=(",", ":"))
+            status_code = HTTPStatus.OK
+            content_type = "application/json"
+         else:
+            response = ""
+            status_code = HTTPStatus.NOT_FOUND
+            content_type = "text/html"
+      elif self.path.strip("/") == APIURL+'/'+OPT_EVENTS:
+         # 404 without patient data, as for the trend; an empty list is an
+         # answer (no meals or boluses in CareLink's 24 hours).
+         events = get_events(recentData)
+         if events is not None:
+            response = json.dumps(events, separators=(",", ":"))
             status_code = HTTPStatus.OK
             content_type = "application/json"
          else:

@@ -272,7 +272,13 @@ gratis is, en het adres van de gateway. Met *Monitor → Test sound* hoor je
 de alarmtoon. Het toont dezelfde meldingen als de tabel hierboven, maar
 alleen zolang de computer aan staat en niet slaapt: een slapende computer
 toont niets. De grafiek toont de laatste 12 uur; klik erop, of op *3 h*
-erboven, voor 3 uur. De rode knop *⚠ Alarms* rechts op de regel van *mg/dL* toont de laatste
+erboven, voor 3 uur. Boven de lijn staan, van boven naar onder: een rij
+kleine balkjes met de basale insuline van de automodus (een per 5 minuten;
+een gat kan ook betekenen dat CareLink niets doorgaf), een smal blauw
+streepje bij elke correctie die de pomp zelf gaf, en een flesje insuline
+bij elke bolus; onder de lijn een vork en mes bij elke maaltijd die in de
+pomp is ingegeven. In
+de weergave van 3 uur staan de eenheden en grammen ernaast. De rode knop *⚠ Alarms* rechts op de regel van *mg/dL* toont de laatste
 5 alarmen in plaats van de pompgegevens, zoals kort indrukken op het display;
 nog eens klikken toont de gegevens weer. De pagina hieronder werkt net zo.
 

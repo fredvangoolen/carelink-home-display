@@ -81,6 +81,16 @@ TREND_LABEL_EVERY_12H = 3  # hour labels over 12 hours: every third hour, ticks 
 TREND_Y_FLOOR, TREND_Y_CEIL = 40, 400   # what the sensor can read
 TREND_Y_PAD, TREND_Y_STEP = 10, 20
 TREND_Y_TOP_PLAIN = 200   # the narrowest scale's top: not labelled, it would sit on 180
+# Meals and boluses from /carelink/events, in a lane over the chart
+# (insulin: a thin bar per auto correction, and under that row a vial per
+# bolus, apart so neither hides the other) and one under it (meals), as on
+# the proxy's page. Not on the display. The lanes only
+# while the proxy has the URL; the amounts written out in the 3-hour view.
+EVENT_LANE = 26
+CORR_ROW = 18     # the corrections' row, over the vials
+BASAL_ROW = 18    # auto mode's basal, a step bar per 5 minutes, just over the corrections
+BASAL_MIN_SCALE = 0.05   # U per 5 minutes at the row's full height, at least
+EVENT_TYPES = ("MEAL", "BOLUS", "CORRECTION", "BASAL")
 
 
 def trend_scale(lo, hi):
@@ -381,6 +391,44 @@ def fetch_trend(proxy):
     return parse_trend(r.body) if r.status == 200 else None
 
 
+def parse_events(body):
+    """An events answer -> [{"t": epoch, "type": ..., "amount": ...}] or None."""
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(doc, dict) or not isinstance(doc.get("events"), list):
+        return None
+    out = []
+    for e in doc["events"]:
+        if not isinstance(e, dict):
+            continue
+        t, kind, amount = parse_local(e.get("t")), e.get("type"), e.get("amount")
+        if t and kind in EVENT_TYPES and isinstance(amount, (int, float)) and not isinstance(amount, bool):
+            out.append({"t": t, "type": kind, "amount": float(amount)})
+    return out
+
+
+# What fetch_events() answers for an older proxy (a 404): no lanes, as
+# opposed to None, a failed fetch that keeps the previous list.
+NO_EVENTS_URL = "no events URL"
+
+
+def fetch_events(proxy):
+    r = http_get(proxy, "carelink/events")
+    if r.status == 404:
+        return NO_EVENTS_URL
+    return parse_events(r.body) if r.status == 200 else None
+
+
+def event_text(e):
+    """The pump's amounts as it shows them: units to 0.025, grams whole."""
+    if e["type"] == "MEAL":
+        return "meal, %d g carbs" % round(e["amount"])
+    return "%s, %s U" % ("bolus" if e["type"] == "BOLUS" else "auto correction",
+                         ("%.3f" % e["amount"]).rstrip("0").rstrip("."))
+
+
 STATS_SUM_TOLERANCE = 2
 
 
@@ -390,14 +438,15 @@ def stats_consistent(st):
 
 
 def poll(proxy, source_file=None):
-    """One fetch. Returns (link, state-or-None, reply, raw text, trend-or-None)."""
+    """One fetch. Returns (link, state-or-None, reply, raw text, trend-or-None,
+    events: a list, NO_EVENTS_URL, or None)."""
     if source_file:
         with open(source_file, "rb") as f:
             reply = Reply(status=200, body=f.read())
     else:
         reply = http_get(proxy, "carelink/nohistory")
     if reply.status != 200:
-        return LINK_NO_PROXY, None, reply, "", None
+        return LINK_NO_PROXY, None, reply, "", None, None
     raw = reply.body.decode("utf-8", "replace")
     try:
         doc = json.loads(raw)
@@ -409,10 +458,11 @@ def poll(proxy, source_file=None):
     # proxy can no longer stand behind.
     if not isinstance(doc, dict):
         link = LINK_PROXY_LOGIN if (not source_file and proxy_wants_login(proxy)) else LINK_PROXY_NO_DATA
-        return link, None, reply, raw, None
+        return link, None, reply, raw, None, None
     s = parse(doc)
     trend = None if source_file else fetch_trend(proxy)
-    return (LINK_OK if s["sg"] > 0 else LINK_NO_SENSOR), s, reply, raw, trend
+    events = None if source_file else fetch_events(proxy)
+    return (LINK_OK if s["sg"] > 0 else LINK_NO_SENSOR), s, reply, raw, trend, events
 
 
 # ----------------------------------------------------------------- the view
@@ -451,6 +501,7 @@ class Model:
         self.raw = ""
         self.reply = None
         self.trend = None          # last good /carelink/trend, kept across a failed fetch
+        self.events = None         # /carelink/events as parse_events(); None = proxy without it
         self.last_good_stats = None  # last 24-h stats that added up to 100
         self.alarm_seen = None     # alarm_key() of the lastAlarm an earlier poll carried
 
@@ -459,7 +510,7 @@ class Model:
         # would otherwise misjudge the reading's age and every alarm window.
         return time.time() + self.skew
 
-    def apply(self, link, state, reply, raw, trend=None):
+    def apply(self, link, state, reply, raw, trend=None, events=None):
         self.last_poll = time.time()
         self.reply = reply
         if reply.server_epoch:
@@ -486,6 +537,10 @@ class Model:
                 self.last_good_at = state["lastUpdate"]
         if trend:
             self.trend = trend
+        if events == NO_EVENTS_URL:
+            self.events = None
+        elif events is not None:
+            self.events = events
         if state and min(state["stats"]) >= 0:
             self.last_good_stats = state["stats"]
 
@@ -558,7 +613,11 @@ class Model:
             sum(1 for v in t["sg"] if v), 12 if t["long"] else 3,
             time.strftime("%H:%M", time.localtime(t["end"])))
             if t else "none"))
-        lines.append("clock     proxy is %+.0f s from this computer" % self.skew)
+        ev = self.events
+        lines.append("events    %s" % ("proxy has no events URL" if ev is None else
+                     "%d meals, %d boluses, %d auto corrections, %d basal" % tuple(
+                         sum(1 for e in ev if e["type"] == k) for k in EVENT_TYPES)))
+        lines.append("clock    proxy is %+.0f s from this computer" % self.skew)
         return "\n".join(lines)
 
 
@@ -888,7 +947,7 @@ class Window:
                 try:
                     result = poll(proxy, self.args.file)
                 except Exception as e:   # never let the poller die silently
-                    result = (LINK_NO_PROXY, None, Reply(error="internal: %s" % e), "", None)
+                    result = (LINK_NO_PROXY, None, Reply(error="internal: %s" % e), "", None, None)
                 self.results.put(result)
             self.wake.wait(POLL_S)
             self.wake.clear()
@@ -896,8 +955,8 @@ class Window:
     def _tick(self):
         try:
             while True:
-                link, state, reply, raw, trend = self.results.get_nowait()
-                self.model.apply(link, state, reply, raw, trend)
+                link, state, reply, raw, trend, events = self.results.get_nowait()
+                self.model.apply(link, state, reply, raw, trend, events)
                 log("poll: link=%d status=%s %s" % (link, reply.status, reply.error))
                 if DEBUG:
                     log(self.model.summary())
@@ -971,9 +1030,15 @@ class Window:
         w, h = c.winfo_width(), c.winfo_height()
         if w < 100 or h < 60:
             return
-        lw = self.font_small.measure("180") + 6
+        # With events, a lane over the plot and one under it, and room in
+        # the scale's column for the basal row's name.
+        ev = m.events
+        lw = self.font_small.measure("basal" if ev else "180") + 6
         lh = self.font_small.metrics("linespace")
-        x0, x1, y0, y1 = 0, w - lw - 2, 4, h - lh - 6
+        lane_top = BASAL_ROW + CORR_ROW + EVENT_LANE if ev is not None else 0
+        lane_bot = EVENT_LANE if ev is not None else 0
+        x0, x1, y0, y1 = 0, w - lw - 2, 4 + lane_top, h - lh - 6
+        yb = y1 - lane_bot     # the plot's bottom; y1 stays the time axis
 
         hours = self.trend_hours
         wend = m.now()
@@ -993,7 +1058,7 @@ class Window:
 
         def ym(v):
             v = min(max(v, ymin), ymax)
-            return y1 - (v - ymin) * (y1 - y0) / (ymax - ymin)
+            return yb - (v - ymin) * (yb - y0) / (ymax - ymin)
 
         c.create_rectangle(x0, ym(HYPER_MGDL), x1, ym(HYPO_MGDL), fill=C["band"], width=0)
         for v, col in ((HYPO_MGDL, C["low"]), (HYPER_MGDL, C["high"])):
@@ -1019,6 +1084,10 @@ class Window:
                 c.create_text(x, y1 + 5, text=time.strftime("%H", time.localtime(hour)),
                               anchor="n", fill=C["dim"], font=self.font_small)
             hour += 3600
+
+        if ev:
+            self._draw_events(ev, wstart, wend, xm, 4 + BASAL_ROW + 7, y0 - EVENT_LANE / 2 - 2,
+                              4 + BASAL_ROW - 2, yb + EVENT_LANE / 2, hours == 3, x1)
 
         def flush(seg):
             # Broken wherever a slot has no reading; a lone reading is a dot.
@@ -1048,6 +1117,70 @@ class Window:
                           else "Proxy sends 3 h only" if not have
                           else "No readings in %d h" % hours)
 
+    def _draw_events(self, events, wstart, wend, xm, yc, yi, ybasal, ymeal, labels, x1):
+        """The corrections' row centred on yc, the vials' on yi, the basal
+        row's bottom at ybasal, the meals' row centred on ymeal; x1 the plot's
+        right end."""
+        c = self.chart
+        # Basal: one bar per 5 minutes from its time, its height the amount
+        # against the largest in view (at least BASAL_MIN_SCALE). A slot
+        # CareLink left out stays empty.
+        basal = [e for e in events if e["type"] == "BASAL"
+                 and e["t"] + TREND_STEP_S > wstart and e["t"] <= wend]
+        if basal:
+            top = max([BASAL_MIN_SCALE] + [e["amount"] for e in basal])
+            for e in basal:
+                a = max(xm(e["t"]), xm(wstart))
+                b = min(xm(e["t"] + TREND_STEP_S), xm(wend))
+                h = max(1, (BASAL_ROW - 4) * e["amount"] / top)
+                c.create_rectangle(a, ybasal - h, max(a + 1, b - 0.4), ybasal, fill="#7986cb", width=0)
+            c.create_text(x1 + 6, ybasal - 6, text="basal", anchor="w",
+                          fill=COLORS["dim"], font=self.font_small)
+        order = {"CORRECTION": 0, "BOLUS": 1, "MEAL": 2}
+        shown = sorted((e for e in events if wstart <= e["t"] <= wend and e["type"] in order),
+                       key=lambda e: (order[e["type"]], e["t"]))
+        # A thin dashed line from lane to lane at every meal and bolus (not
+        # the corrections, one every 5 minutes at times), so a meal and its
+        # bolus, which share a timestamp, read as one; under the glucose
+        # line, drawn after this. One line per minute.
+        lined = set()
+        for e in shown:
+            minute = round(e["t"] / 60)
+            if e["type"] == "CORRECTION" or minute in lined:
+                continue
+            lined.add(minute)
+            c.create_line(xm(e["t"]), yi + 12, xm(e["t"]), ymeal - 11,
+                          fill="#5d666e", dash=(3, 4))
+        for e in shown:
+            x = xm(e["t"])
+            if e["type"] == "CORRECTION":
+                c.create_rectangle(x - 1.5, yc - 7, x + 1.5, yc + 7, fill="#29b6f6", width=0)
+            elif e["type"] == "BOLUS":
+                # A vial: cap, neck, body.
+                for x_a, y_a, x_b, y_b in ((-3.5, -11, 3.5, -8), (-2.5, -8, 2.5, -5), (-6, -5, 6, 10)):
+                    c.create_rectangle(x + x_a, yi + y_a, x + x_b, yi + y_b,
+                                       fill="#0b3b47", outline="#4dd0e1", width=1.5)
+                if labels:
+                    self._event_label(x + 9, yi, event_text(e).split(", ")[1])
+            else:
+                # A fork and a knife.
+                k = dict(fill="#fdd835", width=1.8, capstyle="round")
+                for dx in (-7, -4.5, -2):
+                    c.create_line(x + dx, ymeal - 9, x + dx, ymeal - 4, **k)
+                c.create_line(x - 7, ymeal - 4, x - 4.5, ymeal - 1.5, x - 2, ymeal - 4, smooth=True, **k)
+                c.create_line(x - 4.5, ymeal - 2.5, x - 4.5, ymeal + 9, **k)
+                c.create_line(x + 4, ymeal + 9, x + 4, ymeal - 9, x + 7.5, ymeal - 5,
+                              x + 7.5, ymeal + 1, x + 4, ymeal + 1, **k)
+                if labels:
+                    self._event_label(x + 11, ymeal, "%d g" % round(e["amount"]))
+
+    def _event_label(self, x, y, text):
+        # On a patch of background, so a correction bar next to it does not
+        # run through the digits.
+        c = self.chart
+        item = c.create_text(x, y, text=text, anchor="w", fill=COLORS["dim"], font=self.font_small)
+        c.tag_lower(c.create_rectangle(*c.bbox(item), fill=COLORS["bg"], width=0), item)
+
     def run(self):
         if not self.cfg.get("proxy") and not self.args.file:
             self.root.after(300, self._ask_proxy)
@@ -1075,10 +1208,10 @@ def main():
     if args.check:
         if not cfg.get("proxy") and not args.file:
             sys.exit("no proxy known: pass --proxy")
-        link, state, reply, raw, trend = poll(cfg.get("proxy"), args.file)
+        link, state, reply, raw, trend, events = poll(cfg.get("proxy"), args.file)
         m = Model()
         m.fail_streak = FAIL_STREAK_SHOWN - 1   # one try is all --check gets
-        m.apply(link, state, reply, raw, trend)
+        m.apply(link, state, reply, raw, trend, events)
         print("proxy     %s (%s)" % (args.file or cfg["proxy"],
                                      "status %d" % reply.status if reply.status else reply.error))
         print(m.summary())

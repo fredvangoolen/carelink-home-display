@@ -55,7 +55,14 @@ The same as the display, by the same rules:
 - active insulin, pump battery, reservoir, sensor time left, the 24-hour
   statistics, and how long ago the reading was taken;
 - the trend over the last 3 hours, or 12: click *3 h* / *12 h* above the
-  chart, or the chart itself. It starts at 12 hours;
+  chart, or the chart itself. It starts at 12 hours. Over the chart, from
+  the top: auto mode's basal as a row of small bars (one per 5 minutes,
+  taller for more), a thin blue bar for every correction the pump gave on
+  its own, and a vial for every bolus; under the chart, a fork and knife
+  for every meal entered. A dashed line joins each meal and bolus to its
+  time. The 3-hour
+  view writes the units and grams next to them. A proxy from before this
+  feature sends none, and the chart is drawn without them;
 - the last alarms: click the red *⚠ Alarms* at the right end of the *mg/dL* line, and the pump
   values make way for the last 5 alarms and alerts CareLink holds, newest
   first, with date, time and text (the proxy's `alarmHistory`, as on the

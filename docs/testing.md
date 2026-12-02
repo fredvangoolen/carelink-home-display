@@ -148,6 +148,25 @@ Not yet tried on the display:
 a press held longer than 3 s, a proxy with readings missing in the older
 9 hours, and a 404 on both URLs (no readings at all).
 
+## Meals and boluses on the charts
+
+2026-12-02, `/carelink/events` (desktop and page only; the display does not
+read it). `get_events()` on the reference Pi's live `/carelink` of that
+evening: 51 events (10 meals, 10 boluses, 31 auto corrections), 3 KB, the
+times and kinds matching the CareLink app's own chart over 17:30-20:15
+event for event (meals with a wizard bolus at 17:32, 18:06, 18:57, 19:23
+and 19:41, corrections 17:14-17:29 and 19:29). Both frontends against a
+stand-in serving that data: the page in headless Chrome under the proxy's
+CSP at 12 h and 3 h (no CSP or script errors), the monitor's window at 12 h
+and 3 h, and `--check` (`events  10 meals, 10 boluses, 31 auto
+corrections`). Against a stand-in answering 404 on `events` (an older
+proxy): the chart as before, no lanes; `--check` says *proxy has no events
+URL*. Later that evening the basal row (134 `BASAL` events, 0.025 and
+0.05 U) just over the corrections, which have their own row over the vials, checked the
+same way on both frontends at 12 h and 3 h; `--check` counts `134 basal`.
+Not yet seen: a manual bolus, a cancelled one, an extended or
+dual-wave bolus, and the page in a phone browser.
+
 ## The pump's banner before "No sensor data"
 
 2026-11-20, with the pump really suspended (`pumpBannerState`

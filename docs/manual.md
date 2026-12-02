@@ -256,7 +256,12 @@ Your helper installs it (instructions in
 and the gateway's address. *Monitor → Test sound* lets you hear the alarm tone.
 It shows the same messages as the table above, but only while the computer
 is on and awake: a sleeping computer shows nothing. Its chart shows the last
-12 hours; click it, or *3 h* above it, for 3. The red *⚠ Alarms* on the
+12 hours; click it, or *3 h* above it, for 3. Above the line, from the top: a
+row of small bars shows the basal insulin auto mode gave (one per 5
+minutes; a gap can also mean CareLink sent nothing), a thin blue bar marks
+every correction the pump gave on its own, and a small vial every bolus;
+below it, a fork and knife marks every meal entered in the pump. The
+3-hour view writes the units and grams next to them. The red *⚠ Alarms* on the
 *mg/dL* line shows the last 5 alarms in place of the pump values, as a short
 press does on the display; click it again for the values. The page below
 works the same way.

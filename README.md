@@ -32,7 +32,8 @@ no encryption, so anyone on the same network can read the data. For a school
 or another public network, see [docs/public-site.md](docs/public-site.md). The two agree on three URLs:
 `GET /carelink/nohistory` (the data), `GET /carelink/trend` (the last three
 hours, for the trend screen, the desktop monitor and the live page),
-`GET /carelink/trend12h` (twelve hours, the same three's long view) and `GET /carelink/fallback` (the Pi's
+`GET /carelink/trend12h` (twelve hours, the same three's long view), `GET /carelink/events` (meals and
+boluses, for the desktop monitor's and the live page's charts only) and `GET /carelink/fallback` (the Pi's
 travel hotspot, see [docs/travel.md](docs/travel.md)).
 
 ## Put the firmware on a display from your browser

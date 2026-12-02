@@ -53,6 +53,12 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; }
 #chart .pt { fill: var(--fg); }
 #chart .dot { fill: var(--fg); stroke: var(--bg); stroke-width: 3; }
 #chart text { fill: var(--dim); font-size: 16px; }
+#chart .vial { fill: #0b3b47; stroke: #4dd0e1; stroke-width: 1.5; }
+#chart .corr { fill: #29b6f6; }
+#chart .meal { fill: none; stroke: #fdd835; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#chart .basal { fill: #7986cb; }
+#chart .evline { stroke: var(--dim); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 3 4; }
+#chart .evlabel { font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
 
 #stats { color: var(--dim); font-size: .85rem; margin-top: 16px; min-height: 1em; }
 .updated-row { margin-top: 4px; font-size: 1.05rem; }
