@@ -511,9 +511,10 @@ static int wifi_connect(const Config &c, bool fallback, int remembered_slot,
 
 // ------------------------------------------------------------------ alarms
 //
-// Deliberately no cross-cycle dedup bookkeeping: re-announcing an alarm that
-// is still recent is the CORRECT behaviour for an ambient monitor, not
-// something to suppress. Every wake re-runs this from scratch.
+// Deliberately no cross-cycle dedup bookkeeping for an alarm still active:
+// re-announcing one that is still recent is the CORRECT behaviour for an
+// ambient monitor, not something to suppress. The one exception is an alarm
+// the pump has cleared (below): one key carried from the last poll.
 
 static const uint32_t ALARM_RECENCY_S = 15 * 60;
 
@@ -541,9 +542,28 @@ static time_t parse_alarm_datetime(const char *str) {
 // recency window by the whole offset: a glucose alarm would linger ~2h15m
 // instead of 15 minutes. Shift it back by the offset for the comparison,
 // display the original.
-static void resolve_alarm(JsonVariantConst lastAlarm, const Config &c, State &s) {
+//
+// seen_key is the previous poll's alarmKey. A lastAlarm the pump has
+// cleared (the proxy's "cleared": true) shows on the first poll that carries
+// it and is dropped from the next: CareLink's dateTime is then the moment it
+// was cleared, so the 15-minute window alone kept a finished alert up for 15
+// more minutes (BG Required, 2026-12-01). desktop/ and proxy/display/ do the
+// same. The key is the GUID, else "faultId@dateTime".
+static void resolve_alarm(JsonVariantConst lastAlarm, const Config &c, State &s,
+                          const char *seen_key) {
   if (lastAlarm.isNull()) return;
   const char *dt = lastAlarm["dateTime"] | "";
+  const char *guid = lastAlarm["GUID"] | "";
+  if (guid[0]) {
+    strlcpy(s.alarmKey, guid, sizeof(s.alarmKey));
+  } else {
+    snprintf(s.alarmKey, sizeof(s.alarmKey), "%s@%s", lastAlarm["faultId"] | "", dt);
+  }
+  const bool cleared = lastAlarm["cleared"] | false;
+  if (cleared && seen_key && !strcmp(seen_key, s.alarmKey)) {
+    Serial.printf("alarm %s: cleared on the pump, shown before - dropped\n", s.alarmKey);
+    return;
+  }
   time_t naive_local = parse_alarm_datetime(dt);
   // A parse failure returns 0 and must never be mistaken for a recent alarm,
   // which here would also mean a spurious beep.
@@ -703,7 +723,7 @@ static bool stats_consistent(int in, int above, int below) {
 
 // Mirrors handle_pumpdataupdate(). Returns false if there is no usable data;
 // the caller draws "no data" rather than treating it as fatal.
-static bool fetch_pump_data(const Config &c, State &s) {
+static bool fetch_pump_data(const Config &c, State &s, const char *seen_alarm) {
   String body;
   int status = 0;
   time_t server_epoch = 0;
@@ -813,7 +833,7 @@ static bool fetch_pump_data(const Config &c, State &s) {
   for (char *p = s.banner; *p; p++) if (*p == '_') *p = ' ';
 
   // After sg, because the glucose-recovered checks need it.
-  resolve_alarm(doc["lastAlarm"], c, s);
+  resolve_alarm(doc["lastAlarm"], c, s, seen_alarm);
 
   // The alarm screen's list, as the proxy sends it (newest first). An older
   // proxy has no "alarmHistory": -1, and the screen says so.
@@ -1316,7 +1336,7 @@ static void arm_toggle_wake() {
 //
 // A plain struct, where MicroPython had to serialise JSON in and out of RTC
 // memory and re-hydrate it - about 120 lines that simply do not exist here.
-#define RTC_MAGIC 0x4D4D0317u   // bump when the layout changes (alarm history, view)
+#define RTC_MAGIC 0x4D4D0318u   // bump when the layout changes (alarm history, view, alarmKey)
 
 struct RtcState {
   uint32_t magic;
@@ -2189,7 +2209,7 @@ void setup() {
   int64_t t_fetch = esp_timer_get_time();
   lookup_budget_ms = other_left ? LOOKUP_BUDGET_SHORT_MS : LOOKUP_BUDGET_MS;
   lookup_quiet = other_left;
-  bool ok = fetch_pump_data(cfg, s);
+  bool ok = fetch_pump_data(cfg, s, rtc.snap.alarmKey);
   // Joined, but nothing answered: the network may keep its clients apart.
   // Only LINK_NO_PROXY - a proxy that answered, even with nothing, is
   // reachable, and switching networks would not change what it says.
@@ -2205,7 +2225,7 @@ void setup() {
       lookup_budget_ms = LOOKUP_BUDGET_MS;
       lookup_quiet = false;
       state_init(s);
-      ok = fetch_pump_data(cfg, s);
+      ok = fetch_pump_data(cfg, s, rtc.snap.alarmKey);
     }
   }
   // The trend only after a proxy that answered with real data: a dead proxy

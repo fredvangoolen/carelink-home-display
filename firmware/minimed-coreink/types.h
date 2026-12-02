@@ -113,6 +113,11 @@ struct State {
   // (not "now", and not UTC - see resolve_alarm()). Empty/0 = no alarm.
   char alarm_text[80];
   time_t alarm_local;
+  // Which notification lastAlarm was at this poll: its GUID, else
+  // "faultId@dateTime"; empty = none. Carried to the next poll, which drops
+  // a lastAlarm the pump has cleared once an earlier poll carried it (see
+  // resolve_alarm()).
+  char alarmKey[48];
   char ip[16];
   char ssid[33];             // the network actually in use, for the info screen
   int rssi;                  // its signal at the last poll, dBm; 0 = not measured

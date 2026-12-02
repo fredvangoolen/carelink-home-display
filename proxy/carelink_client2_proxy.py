@@ -209,6 +209,35 @@ def alarm_history(patient):
          unique.append(n)
    return unique[:ALARM_HISTORY]
 
+# lastAlarm stays as CareLink sent it after the pump has cleared it, and its
+# dateTime is then the moment it was cleared: a BG Required raised at 23:05
+# and cleared at 23:15:41 came as lastAlarm dateTime 23:15:41 (2026-12-01),
+# so the frontends' 15-minute window showed a finished alert until 23:30.
+# notificationHistory says it was cleared: an entry in clearedNotifications
+# whose referenceGUID is lastAlarm's GUID. Such a lastAlarm gets "cleared":
+# true in nohistory; the frontends show it on the first poll that carries
+# it and drop it from the next. Still in activeNotifications = not cleared.
+def _notification_keys(n):
+   keys = set()
+   for k in ("referenceGUID", "GUID"):
+      if n.get(k):
+         keys.add(str(n[k]))
+   if n.get("faultId") is not None and n.get("dateTime"):
+      keys.add("%s@%s" % (n["faultId"], n["dateTime"]))
+   return keys
+
+def alarm_cleared(patient):
+   la = patient.get("lastAlarm")
+   nh = patient.get("notificationHistory")
+   if not isinstance(la, dict) or not isinstance(nh, dict):
+      return False
+   mine = _notification_keys({"GUID": la.get("GUID"), "faultId": la.get("faultId"),
+                              "dateTime": la.get("dateTime")})
+   def listed(key):
+      return any(isinstance(n, dict) and (_notification_keys(n) & mine)
+                 for n in nh.get(key) or [])
+   return listed("clearedNotifications") and not listed("activeNotifications")
+
 def get_essential_data(data):
    mydata = ""
    # CareLink answers a failed request with a body that has no patientData.
@@ -222,6 +251,9 @@ def get_essential_data(data):
       hist = alarm_history(data["patientData"])
       if hist is not None:
          mydata["alarmHistory"] = hist
+      if alarm_cleared(data["patientData"]):
+         # A copy: the original belongs to /carelink, served as CareLink sent it.
+         mydata["lastAlarm"] = dict(mydata["lastAlarm"], cleared=True)
       try:
          del mydata["sgs"]
       except (KeyError,TypeError) as e:

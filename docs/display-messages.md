@@ -18,7 +18,7 @@ firmware takes the first rule that matches, in this order
 
 | # | Shows | When | Clears |
 |---|---|---|---|
-| 1 | **Pump alarm**, e.g. *Low Sensor Glucose (14:05)* | `lastAlarm` less than 15 minutes old, with a `faultId`. Text from the fault table; the time in brackets is when it happened | 15 minutes after the alarm; a low alarm once the reading is above 70, a high alarm once it is below 180; or a confirmed link fault |
+| 1 | **Pump alarm**, e.g. *Low Sensor Glucose (14:05)* | `lastAlarm` less than 15 minutes old, with a `faultId`. Text from the fault table; the time in brackets is when it happened | 15 minutes after the alarm; a low alarm once the reading is above 70, a high alarm once it is below 180; one cleared on the pump at the next poll; or a confirmed link fault |
 | 2 | **The pump's own banner**, e.g. *Pump suspended* | No reading confirmed, the pump in range of the phone, and CareLink sends a pump banner: that banner is the reason, so it wins over *No sensor data* | When the banner goes or a reading returns |
 | 3 | ***No sensor data since 13:40*** | No reading confirmed (3 polls), a reading seen since the board started | On the first poll with a reading |
 | 4 | **Link fault**: *No WiFi - see Network*, *Update failed - see Network*, *No link to proxy*, *CareLink login needed*, *Proxy has no data*, or plain *No sensor data* | The fault confirmed (3 polls) | On the first poll that gets data again |
@@ -128,6 +128,16 @@ message at all. That is the price of the rule, and it is deliberate.
 - A low alarm drops once the reading is back above 70, a high alarm once it
   is below 180. With no reading (a gap) it stays for its full 15 minutes:
   the cautious side.
+- An alarm the pump has cleared shows on the first poll that carries it
+  and is gone from the next (one beep on the display, one sound on the
+  desktop and the page). CareLink keeps such an alarm as `lastAlarm`, with
+  `dateTime` set to the moment it was **cleared**, so the 15-minute window
+  alone kept a finished *BG Required* up until 15 minutes after the patient
+  had dealt with it (2026-12-01). The proxy marks it `"cleared": true`
+  (docs/carelink-api.md); a frontend drops it once an earlier poll carried
+  the same notification (its `GUID`). An alarm seen while still active is
+  therefore dropped at the first poll after it was cleared. After a restart
+  a cleared alarm in its window shows once more.
 - When polls fail, the panel redraws from the last snapshot. Before every
   such redraw the alarm is checked again (`expire_alarm()`): dropped once a
   link fault is confirmed, or once past its 15 minutes. Without that, an

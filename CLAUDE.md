@@ -35,6 +35,9 @@ JSON shape is a breaking change for the other side — change both or neither.
   holds, newest first, `[{"faultId": "84", "dateTime": "<local>", "type":
   "ALARM"|"ALERT"}]`, for the display's alarm screen (`ALARM_HISTORY` in
   the proxy and in `types.h`). An older proxy leaves it out.
+  One flag is added: `lastAlarm.cleared: true` when CareLink lists that
+  notification as cleared on the pump (its `dateTime` is then the time of
+  clearing). An older proxy leaves it out.
 - `GET /carelink/trend` — the last 3 hours for the trend screen:
   `{"end": "<local timestamp>", "step": 300, "sg": [36 values, oldest first,
   0 = none]}`, or 404. `end` is local wall clock, read like
@@ -60,7 +63,9 @@ and `proxy/display/display.js` — and must apply the same rules: reading age
 from epochs, the stale banner at 20 minutes, the link states, the alarm
 window with `lastAlarm.dateTime` read as local time (checked on every
 redraw, and no alarm over a confirmed link fault), low/high alarms
-dropped once the reading recovers, and with no reading but the pump in
+dropped once the reading recovers, a `cleared` alarm shown on the first
+poll that carries it and dropped from the next (keyed by its `GUID`), and
+with no reading but the pump in
 range of the phone, the pump's banner before "No sensor data"; "No sensor
 data since HH:MM" from the upload that last carried a reading (not from
 `lastConduitUpdateServerDateTime` now, which keeps moving through a sensor

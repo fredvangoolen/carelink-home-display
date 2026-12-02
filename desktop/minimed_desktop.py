@@ -225,9 +225,26 @@ def parse_local(dt):
         return 0
 
 
-def resolve_alarm(last_alarm, sg, now):
-    """(text, local epoch, is_alarm, key) for a recent and still-current alarm, or None."""
+def alarm_key(last_alarm):
+    """What tells one notification from another: its GUID, else id and time."""
     if not isinstance(last_alarm, dict):
+        return None
+    return last_alarm.get("GUID") or "%s@%s" % (
+        norm_fault_id(last_alarm.get("faultId") or ""), last_alarm.get("dateTime"))
+
+
+def resolve_alarm(last_alarm, sg, now, seen_before=False):
+    """(text, local epoch, is_alarm, key) for a recent and still-current alarm, or None.
+
+    seen_before: an earlier poll already carried this same notification. One
+    the pump has cleared (the proxy's "cleared": true) shows on the first
+    poll that carries it, and not after: CareLink's dateTime is then the
+    moment it was cleared, so the 15-minute window alone kept a finished
+    alert up for 15 more minutes (2026-12-01).
+    """
+    if not isinstance(last_alarm, dict):
+        return None
+    if last_alarm.get("cleared") is True and seen_before:
         return None
     at = parse_local(last_alarm.get("dateTime"))
     if not at or at <= now - ALARM_RECENCY_S:
@@ -243,8 +260,7 @@ def resolve_alarm(last_alarm, sg, now):
             return None
         if canon in HIGH_GLUCOSE_IDS and sg < HYPER_MGDL:
             return None
-    key = last_alarm.get("GUID") or "%s@%s" % (fault_id, last_alarm.get("dateTime"))
-    return fault_text(fault_id), at, last_alarm.get("type") == "ALARM", key
+    return fault_text(fault_id), at, last_alarm.get("type") == "ALARM", alarm_key(last_alarm)
 
 
 def alarm_rows(hist):
@@ -436,6 +452,7 @@ class Model:
         self.reply = None
         self.trend = None          # last good /carelink/trend, kept across a failed fetch
         self.last_good_stats = None  # last 24-h stats that added up to 100
+        self.alarm_seen = None     # alarm_key() of the lastAlarm an earlier poll carried
 
     def now(self):
         # The proxy's clock, not this computer's: a PC that is minutes off
@@ -457,6 +474,11 @@ class Model:
         self.fail_streak = 0
         self.raw = raw
         self.link = link
+        if state:
+            key = alarm_key(state["lastAlarm"])
+            state["alarmSeenBefore"] = key is not None and key == self.alarm_seen
+            if key is not None:
+                self.alarm_seen = key
         self.state = state
         if state and state["sg"] > 0:
             self.last_good_sg = state["sg"]
@@ -475,7 +497,8 @@ class Model:
     def alarm(self):
         if not self.state or self.link == LINK_NO_PROXY:
             return None
-        return resolve_alarm(self.state["lastAlarm"], self.state["sg"], self.now())
+        return resolve_alarm(self.state["lastAlarm"], self.state["sg"], self.now(),
+                             self.state.get("alarmSeenBefore", False))
 
     def banner(self):
         """(text, kind) with kind in alarm/link/stale/pump, or ('', None).

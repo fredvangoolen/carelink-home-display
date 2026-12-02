@@ -57,6 +57,7 @@ const $ = (id) => document.getElementById(id);
 const model = {
   state: null, link: LINK.OK, failStreak: 0, skew: 0, lastGoodSg: 0, lastGoodAt: 0,
   lastPoll: null, answer: "-", raw: "", trend: null, lastGoodStats: null,
+  alarmSeen: null,  // notificationKey() of the lastAlarm an earlier poll carried
   trendHours: 12,   // the chart's window, 3 or 12; every page load starts at 12 (the display at 3)
 };
 let audio = null, alarmKey = null, alarmSounded = 0, pollTimer = null, polling = false, rawShown = null;
@@ -113,8 +114,20 @@ function parseLocal(dt) {
   return isNaN(d) ? 0 : d.getTime() / 1000;
 }
 
-function resolveAlarm(a, sg, t) {
+// What tells one notification from another: its GUID, else id and time.
+function notificationKey(a) {
   if (!a || typeof a !== "object") return null;
+  return a.GUID || normFaultId(a.faultId || "") + "@" + a.dateTime;
+}
+
+// seenBefore: an earlier poll already carried this same notification. One
+// the pump has cleared (the proxy's "cleared": true) shows on the first poll
+// that carries it, and not after: CareLink's dateTime is then the moment it
+// was cleared, so the 15-minute window alone kept a finished alert up for 15
+// more minutes (2026-12-01).
+function resolveAlarm(a, sg, t, seenBefore) {
+  if (!a || typeof a !== "object") return null;
+  if (a.cleared === true && seenBefore) return null;
   const at = parseLocal(a.dateTime);
   if (!at || at <= t - ALARM_RECENCY_S) return null;
   const id = normFaultId(a.faultId || "");
@@ -125,7 +138,7 @@ function resolveAlarm(a, sg, t) {
     if (LOW_GLUCOSE_IDS.includes(canon) && sg > HYPO_MGDL) return null;
     if (HIGH_GLUCOSE_IDS.includes(canon) && sg < HYPER_MGDL) return null;
   }
-  return { text: faultText(id), at, isAlarm: a.type === "ALARM", key: a.GUID || id + "@" + a.dateTime };
+  return { text: faultText(id), at, isAlarm: a.type === "ALARM", key: notificationKey(a) };
 }
 
 function parse(doc) {
@@ -270,6 +283,9 @@ async function pollOnce() {
       model.link = (await proxyWantsLogin()) ? LINK.PROXY_LOGIN : LINK.PROXY_NO_DATA;
     } else {
       model.state = parse(doc);
+      const key = notificationKey(model.state.lastAlarm);
+      model.state.alarmSeenBefore = key !== null && key === model.alarmSeen;
+      if (key !== null) model.alarmSeen = key;
       model.link = model.state.sg > 0 ? LINK.OK : LINK.NO_SENSOR;
       if (model.state.sg > 0) {
         model.lastGoodSg = model.state.sg;
@@ -299,7 +315,7 @@ function age() {
 
 function alarm() {
   if (!model.state || model.link === LINK.NO_PROXY) return null;
-  return resolveAlarm(model.state.lastAlarm, model.state.sg, now());
+  return resolveAlarm(model.state.lastAlarm, model.state.sg, now(), model.state.alarmSeenBefore);
 }
 
 function banner() {

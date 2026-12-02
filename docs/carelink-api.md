@@ -150,6 +150,33 @@ object but serves `alarmHistory` instead: both lists merged, duplicates
 it. Seen that day after a battery change: 84, 58, 84 (12:12), 104 (11:36),
 802 (the evening before).
 
+### A cleared alarm stays in `lastAlarm`, dated when it was cleared
+
+`lastAlarm` does not go away when the pump's notification is cleared. Its
+`dateTime` is then the moment of clearing, not when it was raised. Seen on
+2026-12-01: *BG Required* raised at 23:05:00 (`triggeredDateTime`), cleared
+at 23:15:41, served as
+
+```json
+"lastAlarm": {"faultId": "831", "GUID": "B2090000-...", "dateTime": "2026-12-01T23:15:41", "type": "ALERT", ...}
+```
+
+and in `clearedNotifications` as `{"faultId": "831", "referenceGUID":
+"B2090000-...", "dateTime": "2026-12-01T23:15:41", "triggeredDateTime":
+"2026-12-01T23:05:00", "cleared": {"by": "UNKNOWN", "time":
+"2026-12-01T23:15:41"}, ...}`, with `activeNotifications` empty. A low alarm
+(802) that evening was the same: raised 17:39:33, cleared 28 s later, dated
+17:40:01. The frontends' 15-minute window counted from the clearing, so a
+finished alert stayed up 15 more minutes.
+
+The proxy therefore adds `"cleared": true` to `lastAlarm` in `nohistory`
+when `clearedNotifications` holds an entry whose `referenceGUID` (or `GUID`,
+or `faultId` and `dateTime`) is that alarm's, and `activeNotifications`
+does not (`alarm_cleared()`). `/carelink` stays as CareLink sent it. The
+frontends show a cleared alarm on the first poll that carries it and drop
+it from the next (docs/display-messages.md, *Alarms*). Not yet seen: what
+`lastAlarm` looks like while the notification is still active.
+
 ### Insulin
 
 Seen on 2026-11-29 on a 780G in auto mode (care-partner account, EU). The
