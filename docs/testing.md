@@ -436,5 +436,17 @@ with `sudo` redirected into a scratch directory: no key or a malformed one
 refused before anything is installed, a good one gives the drop-in, the
 backup unit with real paths and the 0700 directories.
 
-Not yet done: a real Pi (install, a proxy restart, a night's backup), real
-`age` encryption and decryption, and a restore from the raw files alone.
+The same morning on the reference Pi: `provision.sh` from a `git archive` of
+0c27349 with `STAY_HOME=1 REBOOT_TIME=02:00 HISTORY=1
+HISTORY_AGE_RECIPIENT=age1...` (exit 0; installed `age` 1.2.1, the drop-in,
+the timer, next run 03:32 the following night), then a proxy restart: the
+proxy runs with `--history`, the first answer stored (288 readings, 55
+boluses, 115 basal deliveries), the status page shows the *History:* line,
+`nohistory`, `trend12h` and `events` answer 200 as before. A backup run by
+hand for that day with the real `age`: two files in the outbox, owned by the
+Pi's user, mode 0600, each starting `age-encryption.org/v1` with one X25519
+recipient, no plain SQLite or CareLink text in them, no plain copy left.
+
+Not yet done: decrypting a backup with the private key (only the family
+has it), a full night's run by the timer, and a restore from the raw files
+alone.
