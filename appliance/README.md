@@ -236,6 +236,19 @@ but on the house DNS server a reboot by day takes the household's internet
 with it. Give it on every run, or the next run sets 14:00 again.
 `journalctl -u carelink-travel-ap` shows every change it made.
 
+## History store (optional)
+
+`HISTORY=1 HISTORY_AGE_RECIPIENT=age1... ./provision.sh` makes the proxy keep
+every CareLink answer in two SQLite files under `/var/lib/carelink/history`
+(root only), for later analysis, and writes an `age`-encrypted copy every
+night to `/var/lib/carelink-backup` for a backup machine to fetch. Off by
+default; meant for the home Pi that never travels. The public key is
+required on the first run (the private key stays on the family's computer),
+so there is never a history without its encrypted backup. A re-run without
+`HISTORY=1` leaves an existing store running. Nothing of it is served on the
+network. Setup, reading a backup and turning it off:
+[docs/data-store.md](../docs/data-store.md).
+
 ## Renewing a token
 
 First make sure one is needed: the proxy's status page (`http://<pi>:8081/`)

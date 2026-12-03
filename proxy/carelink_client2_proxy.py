@@ -169,6 +169,7 @@ g_detail = ""
 g_last_data = None          # wall-clock time of the last good download
 
 recentData = None
+g_history = None            # carelink_history.HistoryWriter with --history DIR
 verbose = False
 
 
@@ -515,7 +516,9 @@ def webgui(status,action=None,error=""):
             <td style="width: 300px;">%s</td> \n \
             <tr style="vertical-align: top; font-size: 14px;"> \n \
             <td style="width: 300px;">%s</td> \n \
-            </tbody></table><br> \n' % (status, html.escape(g_detail))
+            %s</tbody></table><br> \n' % (status, html.escape(g_detail),
+              '<tr style="vertical-align: top; font-size: 14px;"><td style="width: 300px;">%s</td></tr> \n'
+              % html.escape(g_history.status_text()) if g_history else "")
 
    form = ""
    if action is not None:
@@ -761,6 +764,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--tokenfile','-t', type=str, help='File containing auth tokens (default: %s)' % TOKENFILE, required=False)
 parser.add_argument('--wait',     '-w', type=int, help='Wait seconds between repeated calls (default 300)', required=False)
 parser.add_argument('--verbose',  '-v', help='Verbose mode', action='store_true')
+parser.add_argument('--history', type=str, metavar='DIR', help='Keep every answer in a history store in DIR (docs/data-store.md; off unless given)', required=False)
 parser.add_argument('--fallback-pskfile', type=str, help='Password file of the display fallback hotspot, served at /%s/%s (default: %s)' % (APIURL, OPT_FALLBACK, FALLBACK_PSKFILE), required=False)
 args = parser.parse_args()
 
@@ -770,6 +774,14 @@ wait      = UPDATE_INTERVAL if args.wait == None else args.wait
 verbose   = args.verbose
 fallback_pskfile = FALLBACK_PSKFILE if args.fallback_pskfile == None else args.fallback_pskfile
 alarm_log_load(os.path.join(os.path.dirname(os.path.abspath(tokenfile)), ALARM_LOGFILE))
+if args.history:
+   # Imported only when asked for: a proxy without the option runs exactly
+   # as before, and a missing or broken module cannot stop it.
+   try:
+      import carelink_history
+      g_history = carelink_history.HistoryWriter(args.history)
+   except Exception as e:
+      log.error("history: not started: %r" % e)
 
 # Logging config (verbose)
 if verbose:
@@ -809,6 +821,8 @@ while True:
             if recentData != None and client.getLastResponseCode() == HTTPStatus.OK:
                log.debug("New data received")
                alarm_log_update(recentData.get("patientData") if isinstance(recentData, dict) else None)
+               if g_history:
+                  g_history.submit(recentData)     # never blocks, never raises
                g_status = STATUS_LOGIN_OK
                g_last_data = time.time()
                g_detail = "Last data from CareLink: %s" % since(g_last_data)

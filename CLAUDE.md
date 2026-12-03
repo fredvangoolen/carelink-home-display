@@ -148,6 +148,9 @@ Everything builds on `proxy/carelink_client2.py` (`CareLinkClient`):
   a strict CSP: it shows CareLink text on the origin that accepts the token
   POST, so data goes in as text only, never as HTML). When the token is
   invalid it serves a small web page to recover without SSH.
+- `carelink_history.py` — the optional history store (`--history DIR`):
+  a writer thread behind a queue, so it can never stall polling or serving;
+  `rebuild`, `backup` and `summary` on the command line.
 - `carelink_client2_cli.py` — one-shot or repeating download to a file.
 - `carelink_carepartner_api_login.py` — browser login (Firefox, a human, a
   reCAPTCHA) that writes `logindata.json`. The token refreshes itself after
@@ -175,7 +178,11 @@ Public networks (a school): `docs/public-site.md`; do not build it unasked.
 
 Switches: `TRAVEL_AP=0` leaves out the display's fallback hotspot;
 `STAY_HOME=1` leaves out all three radio features (setup hotspot, WiFi
-watchdog, fallback hotspot) for a Pi that never moves; `REBOOT_TIME=HH:MM`
+watchdog, fallback hotspot) for a Pi that never moves; `HISTORY=1` (with
+`HISTORY_AGE_RECIPIENT=age1...` on the first run) keeps every CareLink answer
+in SQLite on the Pi (`proxy/carelink_history.py`, the proxy's `--history`,
+docs/data-store.md), off by default, never served on the network, with an
+`age`-encrypted nightly backup for another machine to fetch; `REBOOT_TIME=HH:MM`
 moves the unattended-upgrade reboot from 14:00 (02:00 on the reference Pi,
 which is also the house DNS server).
 

@@ -1,8 +1,9 @@
 # A history store on the proxy (proposal)
 
-**Status: proposed 2026-12-03; decided the same day** (see *Decisions*): the
+**Status: decided and built 2026-12-03** (see *Decisions*): the
 recommendations, with the whole store an option when a Pi is provisioned
-(`HISTORY=1`), off by default.
+(`HISTORY=1`), off by default. Code: `proxy/carelink_history.py`; setup:
+*Setting it up*, below. Not yet run on a Pi (docs/testing.md).
 
 ## Why
 
@@ -224,7 +225,7 @@ these protections:
 | Risk | Measure |
 |---|---|
 | Someone on the LAN | **Nothing is served.** No URL on port 8081 or anywhere else reads the store; the port has no login. Reading it means SSH to the Pi. |
-| The process | The writer is a part of the proxy that only inserts; no code path deletes or exports. The files are root-only (`0600`, in the `0700` directory that already holds the token). The unit gets `ProtectSystem=strict`, `ReadWritePaths=/var/lib/carelink`, `NoNewPrivileges`, `PrivateTmp`; worth doing for the proxy anyway. |
+| The process | The writer is a part of the proxy that only inserts; no code path deletes or exports. The files are root-only (`0600`, in a `0700` directory inside the one that already holds the token). Not yet done: systemd hardening of the proxy unit (`ProtectSystem=strict`, `ReadWritePaths=/var/lib/carelink`, `NoNewPrivileges`, `PrivateTmp`); worth doing for the proxy anyway, as a change of its own, tested on the reference Pi first. |
 | The Pi or its SD card is stolen, or swapped and thrown away | See *Encryption*. |
 | The SD card dies (they do, docs/lessons.md) | A nightly backup off the Pi, encrypted before it leaves. Without one, the history is only as safe as one SD card. |
 | Sharing for research one day | Only `history.db`, which holds no name and only hashed serials. Times stay exact, so it is pseudonymous, not anonymous: still health data under the GDPR, to be shared only with the consent of the patient (and parents, for a minor) and under an agreement. |
@@ -266,18 +267,67 @@ should be tested once a year.
   thread through a queue. The loop never waits on the SD card, and an error
   in the store is logged and counted but never stops polling or serving.
   The live displays must not depend on the history.
-- An answer is stored only when it differs from the last one
-  (`lastConduitUpdateServerDateTime`, then the sha256).
-- `/` (the status page) gains one line: *History: last stored HH:MM, N days*.
-- `provision.sh` gets `HISTORY=1` (off by default) and installs `age` and
-  the public key, the nightly job and the systemd hardening. It never
-  generates or sees the private key.
-- `carelink_client2_cli.py`'s loop could feed the same writer for a test Pi.
-- A rebuild command re-parses `raw.db` into a fresh `history.db`, for when
-  the parser improves.
+- An answer is stored only once: its identity is the sha256 of
+  `patientData` without the two clock fields that change on every request.
+- `/` (the status page) gains one line: *History: last stored ..., N days
+  kept*, with errors and dropped answers counted when there are any.
+- The proxy takes `--history DIR`; without it the module is not even
+  imported, and the proxy runs exactly as before.
+- `provision.sh` with `HISTORY=1` installs `age`, the public key, a systemd
+  drop-in that adds `--history` to the proxy, and the nightly backup timer.
+  It never generates or sees the private key.
+- `carelink_history.py rebuild DIR` re-parses `raw.db` into a fresh
+  `history.db` (the old one kept beside it), for when the parser improves.
+- About 500 lines of Python, standard library only. `age` is called as a
+  subprocess, as the appliance's scripts call other system tools.
 
-About 300 lines of Python, standard library only. `age` is called as a
-subprocess, the same way the appliance's renewal scripts call system tools.
+## Setting it up
+
+**1. The key pair, on the family's computer** (not on the Pi). Install
+`age` (Linux: `apt install age`; Windows and macOS: the release from
+age-encryption.org), then:
+
+    age-keygen -o carelink-history.key
+
+It prints the public key, `age1...`. Keep `carelink-history.key` safe, with
+a paper copy: without it the backups cannot be read, by anyone.
+
+**2. Provision the home Pi** with the public key:
+
+    STAY_HOME=1 REBOOT_TIME=02:00 HISTORY=1 HISTORY_AGE_RECIPIENT=age1... ./appliance/provision.sh
+    sudo systemctl restart carelink2-proxy.service
+
+The key is saved in `/etc/carelink/history-backup.recipients`; later runs
+need only `HISTORY=1`. The status page shows the *History:* line from the
+first answer on.
+
+**3. Fetch the backups.** Each night at about 03:30 the Pi writes
+`history-YYYY-MM-DD.db.age` (the whole `history.db`) and
+`raw-YYYY-MM-DD.db.age` (that day's raw answers) to
+`/var/lib/carelink-backup/`, owned by the Pi's ordinary user, and removes
+them after 30 days. The backup machine fetches them, for example daily:
+
+    rsync -a pi@carelink-01.local:/var/lib/carelink-backup/ ~/carelink-backup/
+
+To restrict that SSH key to this one folder, use rsync's `rrsync` in the
+key's `command=` option on the Pi.
+
+**4. Read a backup** on the family's computer:
+
+    age -d -i carelink-history.key history-2026-12-03.db.age > history.db
+    sqlite3 history.db "SELECT t_local, sg FROM sg ORDER BY t_local DESC LIMIT 5"
+
+The raw files of all days together rebuild everything: merge them into one
+`raw.db` (`INSERT OR IGNORE INTO answer SELECT * FROM day.answer`, the `meta`
+row once) and run `carelink_history.py rebuild` on its folder.
+
+**Look at it on the Pi:** `sudo python3 /usr/local/carelink/carelink_history.py summary /var/lib/carelink/history`.
+
+**Turning it off:** `sudo rm /etc/systemd/system/carelink2-proxy.service.d/history.conf`,
+`sudo systemctl disable --now carelink-history-backup.timer`,
+`sudo systemctl daemon-reload`, `sudo systemctl restart carelink2-proxy`. The
+store stays where it is until it is deleted by hand
+(`/var/lib/carelink/history`).
 
 ## Decisions
 

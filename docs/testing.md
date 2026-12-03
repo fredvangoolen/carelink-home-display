@@ -416,3 +416,25 @@ panel: the next real alarm with a code below 100.
   *without* erasing: flashed without a problem, settings kept. Not yet tried:
   *with* erasing, on a new or wiped board, which should end in the setup
   portal.
+
+## History store
+
+2026-12-03, `proxy/carelink_history.py` on the development machine, against
+two real answers of that morning (10 minutes apart) from the reference Pi:
+both stored, the second fetched again and skipped; the overlapping 24-hour
+windows merged into 290 readings (288 + 2 new); 53 boluses, 117 basal
+deliveries, 10 meals, 6 notifications with trigger and clearing times,
+3 devices; no name, phone id or plain serial anywhere in `history.db`.
+`Clock` checked across both DST changes of 2026 (02:30 on 29 March and
+25 October: `NULL` and flagged; the minutes either side right). `rebuild`
+gave the same row counts from `raw.db` alone. `backup` with a stand-in for
+`age` (the command line it was given checked; real encryption not run):
+both files in the outbox, mode 0600, no plain copy left behind. The
+status-page line with and without a store, and with one that cannot be
+opened (reported, the proxy unaffected). `provision.sh`'s history steps run
+with `sudo` redirected into a scratch directory: no key or a malformed one
+refused before anything is installed, a good one gives the drop-in, the
+backup unit with real paths and the 0700 directories.
+
+Not yet done: a real Pi (install, a proxy restart, a night's backup), real
+`age` encryption and decryption, and a restore from the raw files alone.

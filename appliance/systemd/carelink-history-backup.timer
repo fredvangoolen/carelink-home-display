@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly encrypted backup of the CareLink history
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=15min
+# A Pi that was off at 03:30 makes up for it at boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

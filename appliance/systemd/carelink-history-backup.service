@@ -1,0 +1,11 @@
+[Unit]
+Description=Encrypt yesterday's CareLink history into the backup outbox (docs/data-store.md)
+
+[Service]
+Type=oneshot
+# Paths filled in by provision.sh. Plain copies are made inside the
+# root-only store directory and removed; only age-encrypted files reach the
+# outbox, which the backup machine fetches over SSH.
+ExecStart=python3 __PROXY_DIR__/carelink_history.py backup __HISTORY_DIR__ __OUTBOX__ __RECIPIENTS__
+Nice=10
+IOSchedulingClass=idle

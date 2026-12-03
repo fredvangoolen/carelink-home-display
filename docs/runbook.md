@@ -71,6 +71,8 @@ This installs the proxy, the Python environment, geckodriver, the four display u
 
 For a Pi that will never leave one house and should not touch its radio (one that is also the house DNS server, say), run `STAY_HOME=1 ./appliance/provision.sh` instead: the same proxy and renewal path, none of the three radio features.
 
+To keep the CareLink history on that home Pi, for later analysis, add `HISTORY=1 HISTORY_AGE_RECIPIENT=age1...` (the public key of the encrypted backup, made with `age-keygen` on your own computer): see [data-store.md](data-store.md). Off by default; not on a Pi that travels.
+
 ### 4. Set the VNC password
 
 ```bash

@@ -136,3 +136,9 @@ data-*.json
 # The proxy's own log of pump notifications (patient data)
 alarmlog.json
 alarmlog.json.tmp
+# The history store (docs/data-store.md): patient data, never committed
+history.db*
+raw.db*
+*.db.age
+history-*.db
+raw-*.db

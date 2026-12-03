@@ -41,6 +41,29 @@ TRAVEL_PSK_FILE="/etc/carelink/travel-ap.psk"
 REBOOT_TIME="${REBOOT_TIME:-14:00}"
 [[ "$REBOOT_TIME" =~ ^[0-2][0-9]:[0-5][0-9]$ ]] || { echo "REBOOT_TIME must be HH:MM, not '$REBOOT_TIME'"; exit 1; }
 
+# HISTORY=1 keeps every CareLink answer in a store on this Pi, for later
+# analysis (docs/data-store.md): off by default, and meant for the home Pi
+# that never travels. It needs the public key that encrypts the nightly
+# backup, HISTORY_AGE_RECIPIENT=age1... (made with age-keygen on the
+# family's own computer; the private key never comes near this Pi). A
+# re-run without HISTORY=1 leaves an existing store alone; to stop it,
+# see docs/data-store.md, "Turning it off".
+HISTORY="${HISTORY:-0}"
+HISTORY_AGE_RECIPIENT="${HISTORY_AGE_RECIPIENT:-}"
+HISTORY_DIR="${HISTORY_DIR:-/var/lib/carelink/history}"
+HISTORY_OUTBOX="${HISTORY_OUTBOX:-/var/lib/carelink-backup}"
+HISTORY_RECIPIENTS="/etc/carelink/history-backup.recipients"
+if [[ "$HISTORY" == 1 ]]; then
+  if [[ -n "$HISTORY_AGE_RECIPIENT" ]]; then
+    [[ "$HISTORY_AGE_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]] \
+      || { echo "HISTORY_AGE_RECIPIENT must be an age public key (age1..., 62 characters)"; exit 1; }
+  elif [[ ! -s "$HISTORY_RECIPIENTS" ]]; then
+    echo "HISTORY=1 needs HISTORY_AGE_RECIPIENT=age1... (the backup's public key) on the first run."
+    echo "Make the key pair on your own computer:  age-keygen -o carelink-history.key"
+    exit 1
+  fi
+fi
+
 say() { printf '\n== %s\n' "$*"; }
 
 [[ $EUID -ne 0 ]] || { echo "Run as the ordinary user (it calls sudo itself), not as root."; exit 1; }
@@ -99,6 +122,8 @@ install -m 0755 "$SRC/appliance/renew.sh"                "$INSTALL_DIR/"
 sudo install -d -m 0755 "$PROXY_DIR"
 sudo install -m 0644 "$PROXY_SRC/carelink_client2.py"       "$PROXY_DIR/"
 sudo install -m 0644 "$PROXY_SRC/carelink_client2_proxy.py" "$PROXY_DIR/"
+# Always installed, used only with HISTORY=1 (the proxy's --history).
+sudo install -m 0644 "$PROXY_SRC/carelink_history.py"       "$PROXY_DIR/"
 # The live display page (/display). Next to the proxy, which finds it there.
 sudo install -d -m 0755 "$PROXY_DIR/display"
 sudo install -m 0644 "$PROXY_SRC"/display/*.html "$PROXY_SRC"/display/*.js \
@@ -301,6 +326,40 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now carelink-travel-ap.timer >/dev/null 2>&1
 echo "Display fallback hotspot: carelink-travel. Its password, for the display's"
 echo "fallback slot:  sudo cat $TRAVEL_PSK_FILE"
+fi
+
+if [[ "$HISTORY" == 1 ]]; then
+say "history store (docs/data-store.md)"
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends age
+sudo install -d -m 0700 "$HISTORY_DIR"
+# The outbox holds only encrypted files; the backup machine fetches them as
+# this user over SSH, so it is theirs.
+sudo install -d -m 0700 -o "$RENEW_USER" -g "$RENEW_USER" "$HISTORY_OUTBOX"
+sudo install -d -m 0755 /etc/carelink
+if [[ -n "$HISTORY_AGE_RECIPIENT" ]]; then
+  echo "$HISTORY_AGE_RECIPIENT" | sudo tee "$HISTORY_RECIPIENTS" >/dev/null
+  sudo chmod 0644 "$HISTORY_RECIPIENTS"
+fi
+sudo install -d -m 0755 /etc/systemd/system/carelink2-proxy.service.d
+printf '%s\n' \
+  "# Written by provision.sh with HISTORY=1: the proxy keeps every answer." \
+  "[Service]" \
+  "ExecStart=" \
+  "ExecStart=python3 ${PROXY_DIR}/carelink_client2_proxy.py -t ${TOKEN_DIR}/logindata.json --history ${HISTORY_DIR}" \
+  | sudo tee /etc/systemd/system/carelink2-proxy.service.d/history.conf >/dev/null
+sed -e "s|__PROXY_DIR__|${PROXY_DIR}|g" \
+    -e "s|__HISTORY_DIR__|${HISTORY_DIR}|g" \
+    -e "s|__OUTBOX__|${HISTORY_OUTBOX}|g" \
+    -e "s|__RECIPIENTS__|${HISTORY_RECIPIENTS}|g" \
+    "$SRC/appliance/systemd/carelink-history-backup.service" \
+  | sudo tee /etc/systemd/system/carelink-history-backup.service >/dev/null
+sudo install -m 0644 "$SRC/appliance/systemd/carelink-history-backup.timer" /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now carelink-history-backup.timer >/dev/null 2>&1
+echo "History store: ${HISTORY_DIR} (root only). Encrypted nightly backups appear in"
+echo "${HISTORY_OUTBOX} for your backup machine to fetch as '${RENEW_USER}' over SSH."
+echo "A proxy that is already running starts storing after:"
+echo "    sudo systemctl restart carelink2-proxy.service"
 fi
 
 say "done"
