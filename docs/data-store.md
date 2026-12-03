@@ -1,0 +1,300 @@
+# A history store on the proxy (proposal)
+
+**Status: proposed 2026-12-03; decided the same day** (see *Decisions*): the
+recommendations, with the whole store an option when a Pi is provisioned
+(`HISTORY=1`), off by default.
+
+## Why
+
+CareLink's care-partner feed, the one the proxy reads, holds only the last
+24 hours. Whatever is not kept is gone. That includes every gap: a dead
+token, a power cut or a proxy restart loses those hours for good. To build
+up a record that could one day train or tune an algorithm (dosing patterns,
+meal responses, hypo prediction), the proxy has to keep what it fetches.
+
+This proposal covers what to keep, where and how to keep it safely, and what
+it costs. It does not cover analysis, serving the history to anyone, or
+uploading it anywhere.
+
+## What CareLink gives
+
+Measured on 2026-12-03 from one live answer of the full `/carelink` (a 780G
+in auto mode, care-partner account, EU). One answer is 150 KB of JSON (6.8 KB
+gzipped). A new one arrives every 5 minutes, at each upload from the phone.
+
+| Part | Per answer | What it is | Keep? |
+|---|---|---|---|
+| `sgs` | 288 entries | sensor glucose every 5 min for 24 h: `sg`, `sensorState` (e.g. `SG_BELOW_40_MGDL`), `isBackfill`, local `timestamp` | **yes**, the core |
+| `markers` | ~180 | events of 24 h, see below | **yes**, the core |
+| `notificationHistory` | ~6 | active and cleared alarms and alerts: `faultId`, `type`, `triggeredDateTime`, `cleared.time`, `additionalInfo.sg`, GUIDs | yes |
+| `lastAlarm` | 1 | the newest notification | yes (via the above) |
+| `limits` | ~2 | the alert limits in force (low 65, high 250) and when | yes |
+| current state | ~60 fields | active insulin, reservoir, pump battery, auto-mode state (`therapyAlgorithmState`), safe-basal minutes, suspended, in-range flags, sensor and calibration state, sensor hours left, pump banners, `maxAutoBasalRate`, `maxBolusAmount`, 24-h statistics | yes, one row per upload |
+| devices | 3 | pump model, firmware and serial; sensor model, firmware and serial; phone app id | model and firmware yes, serials only hashed |
+| identity | 2 | the patient's first and last name | **no** |
+| `views`, `resourceValues`, `metadata` | half the bytes | the app's icons and display strings | no (only in the raw archive) |
+
+The `markers` that day:
+
+| `type` | Per day | Values |
+|---|---|---|
+| `AUTO_BASAL_DELIVERY` | 115-140 | auto mode's micro-basal for the next 5 minutes (`bolusAmount`, `maxAutoBasalRate`) |
+| `INSULIN` | 40-55 | a bolus: `activationType` (`RECOMMENDED` wizard, `AUTOCORRECTION`, presumably `MANUAL`), `bolusType`, programmed and delivered amounts, `completed` |
+| `MEAL` | ~10 | carbohydrates entered, grams |
+| `LOW_GLUCOSE_SUSPENDED`, `AUTO_MODE_STATUS`, `CALIBRATION` | rare | state changes |
+
+**What it does not give**, and an algorithm would want:
+
+- The pump settings: carb ratios, insulin sensitivity, target, active
+  insulin time. These are also not available when they change.
+- The bolus wizard's inputs (BG used, active insulin subtracted, carb ratio
+  applied). Only the result is sent.
+- Basal rates in manual mode (`basal` is empty in auto mode, and a filled
+  one has not been seen yet).
+- Exercise, temporary targets, illness, sensor raw signal.
+
+Some of this is in CareLink's own report export (CareLink Personal, the
+patient's account). Not checked yet; see *Decisions*, 4.
+
+## Properties of the data that the design must respect
+
+1. **Overlapping windows.** Each answer repeats 24 h, so the same reading
+   comes in 288 times. Rows are keyed by their natural identity (time and
+   kind), and a later copy updates the stored one.
+2. **Values change after first sight.** A reading can arrive later as
+   backfill (`isBackfill`). A bolus can be `completed: false` and then
+   `true`. Keep `first_seen` and `last_seen` per row, plus the raw answers,
+   so that any change can be traced.
+3. **Local wall-clock time without an offset** (docs/carelink-api.md). Store
+   the timestamp exactly as sent, plus a derived UTC time from the Pi's
+   time zone. In the autumn's repeated hour the UTC is ambiguous: store
+   `NULL` and set a flag rather than guess. This is the part of the project
+   that has produced silent wrong answers before.
+4. **The fields drift.** CareLink changes shapes without notice (the
+   `lastSG` marker, `cleared`). The raw answers are kept, so the tables can
+   be rebuilt from them with a better parser later.
+
+## Database: SQLite
+
+| Option | For | Against |
+|---|---|---|
+| **SQLite** (recommended) | in Python's standard library, as the rest of the proxy; one file; no server, no port, no password to manage; WAL mode survives a power cut; 3.46 on the Pi | one writer (the proxy is the only one) |
+| PostgreSQL / TimescaleDB | rich time-series queries | a server and a network port on a 2 GB Pi, more to secure and upgrade, for a few hundred rows a day |
+| InfluxDB | made for time series | events with structure fit badly, not in Debian's stable set, another service |
+| JSON files per day | simplest | no deduplication, no queries |
+
+**Two files**, both in `/var/lib/carelink/` (root only, as the token):
+
+- `history.db`: the tables below, without names and with hashed serials.
+  This is the file analysis works on, and the one that could be shared one
+  day after review.
+- `raw.db`: every distinct CareLink answer, gzipped. The safety net, from
+  which `history.db` can be rebuilt. It contains the name, so it is never
+  shared.
+
+**Size.** 288 answers a day at 6.8 KB is 2 MB a day, 0.7 GB a year raw. The
+tables add about 500 rows a day, a few tens of MB a year. The SD card has
+21 GB free. Writes are about one per 5 minutes, which adds little wear.
+
+## Schema
+
+```sql
+-- history.db  (PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON)
+
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+-- schema_version, time_zone ('Europe/Brussels'), created, device_salt (for the hashes)
+
+-- One row per CareLink upload stored (not per poll: repeats are skipped).
+CREATE TABLE upload (
+  id              INTEGER PRIMARY KEY,
+  fetched_utc     INTEGER NOT NULL,          -- the Pi's clock, epoch s
+  server_utc      INTEGER,                   -- currentServerTime / 1000
+  conduit_utc     INTEGER UNIQUE,            -- lastConduitUpdateServerDateTime / 1000
+  raw_sha256      TEXT NOT NULL              -- the answer in raw.db
+);
+
+CREATE TABLE sg (
+  t_local      TEXT PRIMARY KEY,             -- '2026-12-02T21:05:00', as sent
+  t_utc        INTEGER,                      -- NULL when ambiguous (DST)
+  dst_ambiguous INTEGER NOT NULL DEFAULT 0,
+  sg           INTEGER NOT NULL,             -- mg/dL; 0 = no value (see state)
+  sensor_state TEXT,
+  is_backfill  INTEGER,
+  first_seen   INTEGER NOT NULL REFERENCES upload(id),
+  last_seen    INTEGER NOT NULL REFERENCES upload(id)
+);
+
+CREATE TABLE bolus (
+  t_local          TEXT NOT NULL,
+  t_utc            INTEGER,
+  activation_type  TEXT NOT NULL,            -- RECOMMENDED, AUTOCORRECTION, MANUAL, ...
+  bolus_type       TEXT,                     -- FAST, (SQUARE, DUAL: not yet seen)
+  programmed_fast  REAL, delivered_fast REAL,
+  programmed_ext   REAL, delivered_ext  REAL,
+  completed        INTEGER,
+  insulin_type     TEXT,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  PRIMARY KEY (t_local, activation_type)
+);
+
+CREATE TABLE auto_basal (
+  t_local    TEXT PRIMARY KEY,               -- start of its 5 minutes
+  t_utc      INTEGER,
+  amount     REAL NOT NULL,                  -- units
+  max_auto_basal_rate REAL,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL
+);
+
+CREATE TABLE meal (
+  t_local TEXT PRIMARY KEY, t_utc INTEGER,
+  carbs_g REAL NOT NULL,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL
+);
+
+-- Every other marker type, kept whole: nothing is dropped because it is new.
+CREATE TABLE marker_other (
+  t_local TEXT NOT NULL, t_utc INTEGER,
+  type    TEXT NOT NULL,                     -- LOW_GLUCOSE_SUSPENDED, AUTO_MODE_STATUS, ...
+  data    TEXT NOT NULL,                     -- dataValues as JSON
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  PRIMARY KEY (t_local, type)
+);
+
+CREATE TABLE notification (
+  key             TEXT PRIMARY KEY,          -- referenceGUID / GUID, else faultId@triggered
+  fault_id        TEXT NOT NULL,             -- padded to three digits, as the frontends do
+  type            TEXT,                      -- ALARM, ALERT
+  triggered_local TEXT, cleared_local TEXT, cleared_by TEXT,
+  sg              INTEGER,                   -- additionalInfo.sg
+  info            TEXT,                      -- additionalInfo as JSON
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL
+);
+
+CREATE TABLE limits (
+  t_local TEXT PRIMARY KEY, low_mgdl INTEGER, high_mgdl INTEGER
+);
+
+-- The current-state fields, once per upload.
+CREATE TABLE status (
+  upload_id           INTEGER PRIMARY KEY REFERENCES upload(id),
+  conduit_local       TEXT,                  -- lastConduitDateTime
+  active_insulin      REAL, active_insulin_local TEXT,
+  reservoir_units     REAL, pump_battery_pct INTEGER,
+  auto_mode_state     TEXT,                  -- therapyAlgorithmState.autoModeShieldState
+  safe_basal_minutes  INTEGER,
+  pump_suspended      INTEGER,
+  pump_in_range       INTEGER, sensor_in_range INTEGER, phone_in_range INTEGER,
+  sensor_state        TEXT, system_status TEXT,
+  sensor_hours_left   INTEGER, calibration_status TEXT,
+  banners             TEXT,                  -- pumpBannerState as JSON
+  max_auto_basal_rate REAL, max_bolus REAL,
+  tir_pct INTEGER, above_pct INTEGER, below_pct INTEGER, average_sg INTEGER
+);
+
+-- Which pump and sensor, and from when to when: a new sensor_hash starts a
+-- new sensor session, which matters for sensor age.
+CREATE TABLE device (
+  kind TEXT NOT NULL,                        -- PUMP, SENSOR, APP
+  serial_hash TEXT NOT NULL,                 -- HMAC-SHA256(device_salt, serial)
+  model TEXT, firmware TEXT, software TEXT,
+  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+  PRIMARY KEY (kind, serial_hash)
+);
+```
+
+```sql
+-- raw.db
+CREATE TABLE answer (
+  sha256      TEXT PRIMARY KEY,
+  fetched_utc INTEGER NOT NULL,
+  body_gz     BLOB NOT NULL                  -- the answer exactly as received, gzipped
+);
+```
+
+The fetches themselves (gaps included) are visible from `upload`. Hours with
+no rows in `sg` while uploads went on are real sensor gaps. Hours without
+uploads are the proxy's or the phone's.
+
+## Security
+
+The household network is the trust boundary for the live data (CLAUDE.md).
+A long history is a bigger thing to lose than 24 hours, so the store adds
+these protections:
+
+| Risk | Measure |
+|---|---|
+| Someone on the LAN | **Nothing is served.** No URL on port 8081 or anywhere else reads the store; the port has no login. Reading it means SSH to the Pi. |
+| The process | The writer is a part of the proxy that only inserts; no code path deletes or exports. The files are root-only (`0600`, in the `0700` directory that already holds the token). The unit gets `ProtectSystem=strict`, `ReadWritePaths=/var/lib/carelink`, `NoNewPrivileges`, `PrivateTmp`; worth doing for the proxy anyway. |
+| The Pi or its SD card is stolen, or swapped and thrown away | See *Encryption*. |
+| The SD card dies (they do, docs/lessons.md) | A nightly backup off the Pi, encrypted before it leaves. Without one, the history is only as safe as one SD card. |
+| Sharing for research one day | Only `history.db`, which holds no name and only hashed serials. Times stay exact, so it is pseudonymous, not anonymous: still health data under the GDPR, to be shared only with the consent of the patient (and parents, for a minor) and under an agreement. |
+| A travelling Pi | Store on the home Pi only. A Pi that goes on holiday or to a school does not keep history (a provision switch, off by default). |
+
+### Encryption
+
+The Pi has no secure element, and it has to write unattended. Any key it
+uses to *read* its data therefore sits on the same SD card as the data.
+That rules out SQLCipher or LUKS with a key on the Pi: they only make a
+stolen card slower to read. Public-key encryption does not have this
+problem. The Pi encrypts with a public key, and only the family's private
+key (kept off the Pi, with a paper copy) can decrypt. `age` (Debian
+package `age` 1.2) does this with one command.
+
+Two models:
+
+- **A. Plain on the Pi, encrypted off it** (recommended for the home Pi).
+  `history.db` and `raw.db` stay readable on the Pi, root only. Each night
+  the day's data goes out `age`-encrypted to the backup. A stolen home Pi
+  exposes the history, much as the token on the same card already exposes
+  the live account.
+- **B. Encrypted on the Pi too.** The Pi keeps only the last 30 days in
+  plain form (for future local features). Every night it moves the older
+  data into `age`-encrypted daily files that it cannot read itself. A
+  stolen card exposes 30 days. The cost: nothing on the Pi can query the
+  long history, and losing the private key loses the history.
+
+### Backup
+
+Pull, not push: the backup machine (a NAS or the family computer) fetches
+the encrypted nightly files over SSH, with a key restricted to that one
+directory. The Pi then holds no credentials for anything else. Restore
+should be tested once a year.
+
+## How it fits the proxy
+
+- After a successful fetch, the poll loop hands the answer to a small writer
+  thread through a queue. The loop never waits on the SD card, and an error
+  in the store is logged and counted but never stops polling or serving.
+  The live displays must not depend on the history.
+- An answer is stored only when it differs from the last one
+  (`lastConduitUpdateServerDateTime`, then the sha256).
+- `/` (the status page) gains one line: *History: last stored HH:MM, N days*.
+- `provision.sh` gets `HISTORY=1` (off by default) and installs `age` and
+  the public key, the nightly job and the systemd hardening. It never
+  generates or sees the private key.
+- `carelink_client2_cli.py`'s loop could feed the same writer for a test Pi.
+- A rebuild command re-parses `raw.db` into a fresh `history.db`, for when
+  the parser improves.
+
+About 300 lines of Python, standard library only. `age` is called as a
+subprocess, the same way the appliance's renewal scripts call system tools.
+
+## Decisions
+
+Taken 2026-12-03:
+
+1. **Which Pi keeps history?** Only the home Pi that never travels (and so
+   only one CareLink account's data, without duplicates). The store is a
+   provisioning option, `HISTORY=1`, off by default: a new Pi has none
+   unless it is asked for.
+2. **Encryption: model A.** Plain (root only) on the Pi, encrypted with
+   `age` before anything leaves it. `HISTORY=1` needs the public key at
+   provisioning (`HISTORY_AGE_RECIPIENT`), so there is never history
+   without the encrypted backup.
+3. **Where does the backup go?** Left open: the Pi writes the encrypted
+   nightly files to an outbox that a NAS or the family computer fetches
+   over SSH. Choosing the machine does not change the Pi.
+4. **CareLink's report export:** later. First check what the patient's
+   account can export, and in which format.
+5. **Keep raw answers forever:** yes, 0.7 GB a year. They are the only way
+   to recover a field the parser does not know yet.
