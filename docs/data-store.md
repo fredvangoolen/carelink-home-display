@@ -329,6 +329,62 @@ row once) and run `carelink_history.py rebuild` on its folder.
 store stays where it is until it is deleted by hand
 (`/var/lib/carelink/history`).
 
+## What the data could be used with
+
+A survey of open-source work, 2026-12-03 (web search; versions and licences
+not checked in every case). In short: there are good tools for analysis and
+research, and a common data format (Nightscout's) that most of them read,
+but nothing open-source that advises on the settings of a 780G in auto
+mode. Anything that comes out of these tools goes to the diabetes team
+before it changes a setting.
+
+**Advice on settings.** [Autotune](https://openaps.readthedocs.io/en/latest/docs/Customize-Iterate/autotune.html)
+(OpenAPS) reads Nightscout data and suggests basal rates, insulin
+sensitivity and carb ratio. Its users found the basal suggestions good and
+the carb-ratio ones less sure, and it needs every meal entered. On a 780G
+in auto mode only part of that applies: SmartGuard does not use the basal
+profile or the sensitivity setting; what can be set is the target, the carb
+ratios and the active insulin time. So only Autotune's carb-ratio estimate
+is relevant here, and it is the weakest part.
+
+**Glucose metrics.** [iglu](https://github.com/irinagain/iglu) (R, with a
+Python port) and [cgmquantify](https://pmc.ncbi.nlm.nih.gov/articles/PMC8901031/)
+(Python and R, MIT) compute the standard measures (time in range, GMI,
+variability, risk indices). Both could run on the `sg` table as it is.
+
+**Prediction research.**
+- [GluPredKit](https://pypi.org/project/glupredkit): trains, tests and
+  compares glucose prediction models; imports Nightscout, Tidepool, Apple
+  Health and OhioT1DM data. The most direct fit for this store.
+- [GlucoBench](https://www.github.com/IrinaStatsLab/GlucoBench) (ICLR 2024):
+  public CGM datasets with standard prediction tasks and baselines.
+- [MetaboNet](https://arxiv.org/html/2601.11505) (2026): 21 type-1 datasets
+  in one format, about 3,100 people and 1,200 patient-years of CGM and
+  insulin at 5-minute steps; licence to check (non-commercial terms are
+  mentioned).
+- [simglucose](https://github.com/jxx123/simglucose) (MIT): a Python
+  version of the UVA/Padova simulator, 30 virtual patients, for trying
+  dosing strategies without a person.
+
+**Collecting and donating.**
+- [Nightscout](https://nightscout.github.io/) is the community's data
+  platform. CareLink data reaches it through nightscout-connect or the
+  [xDrip+ CareLink follower](https://nightscout.github.io/uploader/xdripcarelink);
+  both do what the proxy does, and would need a care-partner account of
+  their own (docs/carelink-api.md: one session per account).
+- [OpenAPS Data Commons](https://openaps.readthedocs.io/en/latest/docs/Give%20Back-Pay%20It%20Forward/data-commons-data-donation.html)
+  (via Open Humans) and Tidepool's
+  [Big Data Donation Project](https://tidepool.org/bigdata) take donated
+  data for research, opt-in. Whether Tidepool takes 780G data was not
+  confirmed.
+
+**For this store, that means:** the 5-minute glucose, insulin and carbs it
+keeps are what this research works with; what most models also want is the
+pump settings (decision 4, CareLink's report export). An offline export
+from `history.db` into Nightscout's format, a file and not a service, would
+open GluPredKit, Autotune's carb-ratio estimate, Nightscout's reports and
+the donation route. Not built.
+
 ## Decisions
 
 Taken 2026-12-03:
