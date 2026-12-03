@@ -142,3 +142,6 @@ raw.db*
 *.db.age
 history-*.db
 raw-*.db
+# age private keys (the history backup key): never in the repository
+*.key
+AGE-SECRET-KEY*
