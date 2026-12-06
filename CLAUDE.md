@@ -121,7 +121,7 @@ arduino-cli compile --fqbn "$FQBN" --upload -p <port> firmware/minimed-coreink
 - ArduinoJson rejects input that looser parsers accept (an empty string from a
   proxy with a dead token, for one). Check what the proxy really sends.
 - **Test builds** (`-DPLAN_A_RETRY_CYCLES=2`, `-DPORTAL_AP_TEST=1`,
-  `-DWATCHDOG_TEST_S=20`, `-DBROWNOUT_TEST=1`, `LAYOUT_TEST`) must never be
+  `-DWATCHDOG_TEST_S=20`, `-DBROWNOUT_TEST=1`, `-DBATTERY_LOG=1`, `LAYOUT_TEST`) must never be
   left on a board; see
   docs/testing.md.
 - A watchdog bounds every scheduled poll (3 minutes; toggle sessions are not watched); the next boot redraws

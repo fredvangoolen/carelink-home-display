@@ -57,6 +57,7 @@
 
 import carelink_client2
 import argparse
+import re
 import time
 import calendar
 import json
@@ -299,6 +300,24 @@ def alarm_cleared(patient):
       return any(isinstance(n, dict) and (_notification_keys(n) & mine)
                  for n in nh.get(key) or [])
    return listed("clearedNotifications") and not listed("activeNotifications")
+
+# A display built with -DBATTERY_LOG=1 sends its battery with every poll:
+# nohistory?bat=<mV at rest, before the radio>&batw=<mV with WiFi up>&v=<version>.
+# One line in the journal per poll, for run-down tests: the curve, and the
+# last voltage a display reached before it went dark. Only digits and a short
+# version string are logged; anything else in the query is ignored.
+def log_display_battery(client, query):
+   q = parse_qs(query)
+   def num(k):
+      v = (q.get(k) or [""])[0]
+      return v if v.isdigit() and len(v) <= 5 else None
+   bat = num("bat")
+   if not bat:
+      return
+   ver = (q.get("v") or [""])[0]
+   ver = ver if re.fullmatch(r"[0-9A-Za-z.\-]{1,16}", ver or "") else "-"
+   log.info("display %s battery %s mV rest, %s mV wifi, firmware %s"
+            % (client, bat, num("batw") or "-", ver))
 
 def get_essential_data(data):
    mydata = ""
@@ -610,24 +629,30 @@ class MyServer(BaseHTTPRequestHandler):
       # What IS guarded is the one write - see do_POST.
       log.debug("received client GET request from %s" % (self.address_string()))
       #print(self.path)
+      # The route without its query: a display test build adds one to
+      # nohistory (see log_display_battery), and no route depends on it.
+      route, _, query = self.path.partition("?")
+      route = route.strip("/")
       
       # Check request path
-      if self.path.strip("/") == APIURL:
+      if route == APIURL:
          # Get latest Carelink data (complete)
          response = json.dumps(recentData)
          status_code = HTTPStatus.OK
          content_type = "application/json"
          #print("All data requested")
-      elif self.path.strip("/") == APIURL+'/'+OPT_NOHISTORY:
+      elif route == APIURL+'/'+OPT_NOHISTORY:
          # Get latest Carelink data without history
          response = json.dumps(get_essential_data(recentData))
+         if query:
+            log_display_battery(self.address_string(), query)
          status_code = HTTPStatus.OK
          content_type = "application/json"
          #print("Only essential data requested")
-      elif self.path.strip("/") in (APIURL+'/'+OPT_TREND, APIURL+'/'+OPT_TREND12H):
+      elif route in (APIURL+'/'+OPT_TREND, APIURL+'/'+OPT_TREND12H):
          # 404 when there is nothing to draw, so a display treats "no
          # readings" and "an older proxy without this URL" the same way.
-         long = self.path.strip("/").endswith(OPT_TREND12H)
+         long = route.endswith(OPT_TREND12H)
          trend = get_trend_data(recentData, TREND_SLOTS_12H if long else TREND_SLOTS)
          if trend:
             response = json.dumps(trend, separators=(",", ":"))
@@ -637,7 +662,7 @@ class MyServer(BaseHTTPRequestHandler):
             response = ""
             status_code = HTTPStatus.NOT_FOUND
             content_type = "text/html"
-      elif self.path.strip("/") == APIURL+'/'+OPT_EVENTS:
+      elif route == APIURL+'/'+OPT_EVENTS:
          # 404 without patient data, as for the trend; an empty list is an
          # answer (no meals or boluses in CareLink's 24 hours).
          events = get_events(recentData)
@@ -649,7 +674,7 @@ class MyServer(BaseHTTPRequestHandler):
             response = ""
             status_code = HTTPStatus.NOT_FOUND
             content_type = "text/html"
-      elif self.path.strip("/") == APIURL+'/'+OPT_FALLBACK:
+      elif route == APIURL+'/'+OPT_FALLBACK:
          # The display's plan B hotspot. Never logged: it carries a password.
          fallback = fallback_network()
          if fallback:
@@ -660,8 +685,8 @@ class MyServer(BaseHTTPRequestHandler):
             response = ""
             status_code = HTTPStatus.NOT_FOUND
             content_type = "text/html"
-      elif self.path.strip("/") in DISPLAY_FILES:
-         name, content_type = DISPLAY_FILES[self.path.strip("/")]
+      elif route in DISPLAY_FILES:
+         name, content_type = DISPLAY_FILES[route]
          try:
             with open(os.path.join(DISPLAY_DIR, name), encoding="utf-8") as f:
                response = f.read()
@@ -672,7 +697,7 @@ class MyServer(BaseHTTPRequestHandler):
             status_code = HTTPStatus.NOT_FOUND
          self._reply(status_code, content_type, response, DISPLAY_HEADERS)
          return
-      elif self.path == "/":
+      elif route == "":
          # Show web GUI
          if g_status == STATUS_NEED_TKN:
             response = webgui(status=g_status, action=GUIURL)

@@ -902,7 +902,7 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
 
   char port[8], version[16];
   snprintf(port, sizeof(port), "%u", c.proxyport);
-  snprintf(version, sizeof(version), "V%s", VERSION_STR);
+  snprintf(version, sizeof(version), "V%s", VERSION_SHOWN);
   String runtime = fmt_runtime(session_start);
 
   // Battery first: the only line that changes on its own and the only one

@@ -13,6 +13,17 @@
 // Shown on the info screen; kept here so both the screen and the sketch
 // agree on one string.
 #define VERSION_STR "0.13"
+// What the board shows and reports: VERSION_STR, plus "-beta" in any test
+// build (docs/testing.md), so one left on a board is seen on Device &
+// Network and in the proxy's log. VERSION_STR itself stays a plain literal:
+// the release workflow reads it from this file.
+#if BATTERY_LOG || BROWNOUT_TEST || PORTAL_AP_TEST || PORTAL_TEST || LAYOUT_TEST || \
+    DEBUG_LAYOUT || DEBUG_ASCII || DEBUG_STALE_PROXY || defined(WATCHDOG_TEST_S) || \
+    defined(PLAN_A_RETRY_CYCLES) || defined(LOW_POWER_RESUME_MV)
+#define VERSION_SHOWN VERSION_STR "-beta"
+#else
+#define VERSION_SHOWN VERSION_STR
+#endif
 
 static const int PANEL_W = 200;
 static const int PANEL_H = 200;

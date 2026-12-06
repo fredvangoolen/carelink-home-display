@@ -723,11 +723,27 @@ static bool stats_consistent(int in, int above, int below) {
 
 // Mirrors handle_pumpdataupdate(). Returns false if there is no usable data;
 // the caller draws "no data" rather than treating it as fatal.
+#if BATTERY_LOG
+// Test build only (-DBATTERY_LOG=1): the battery rides along with every poll
+// as nohistory?bat=&batw=&v=, and the proxy logs it, for run-down tests. A
+// proxy older than that logging answers 404 to the URL with a query, so
+// never leave it on a board.
+static int battery_rest_mv = 0;   // read before the radio starts
+#endif
+
 static bool fetch_pump_data(const Config &c, State &s, const char *seen_alarm) {
   String body;
   int status = 0;
   time_t server_epoch = 0;
-  if (!http_get(c, "carelink/nohistory", body, status, server_epoch)) {
+#if BATTERY_LOG
+  char path[96];
+  snprintf(path, sizeof(path), "carelink/nohistory?bat=%d&batw=%d&v=%s",
+           battery_rest_mv, battery_mv(), VERSION_SHOWN);
+  Serial.printf("battery log: %s\n", path);
+#else
+  const char *path = "carelink/nohistory";
+#endif
+  if (!http_get(c, path, body, status, server_epoch)) {
     Serial.printf("fetch: status %d\n", status);
     s.link = LINK_NO_PROXY;
     return false;
@@ -2002,6 +2018,9 @@ static void refresh_battery(void) {
 // using the switch (run_toggle_session()), so that one happens without the
 // wake's panel clear and without leaving the screen they are on.
 static void run_poll(const Config &cfg) {
+#if BATTERY_LOG
+  battery_rest_mv = battery_mv();
+#endif
   int64_t t_wifi = esp_timer_get_time();
   int32_t ch = rtc.wifi_channel;
   uint8_t bssid[6];

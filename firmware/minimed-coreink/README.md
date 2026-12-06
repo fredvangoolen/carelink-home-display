@@ -480,6 +480,25 @@ one is at hand; nothing of it is built yet.
   separate logger, since the CoreInk cannot sample it while asleep. With the
   standard 0.1 ohm shunt it resolves ~0.1 mA. The PPK2 is the simpler route.
 
+**Battery voltage logging** (`-DBATTERY_LOG=1`, a test build). Every poll
+carries the battery voltage at rest (before the radio starts) and with WiFi
+up, and the proxy logs one journal line per poll:
+
+```
+journalctl -u carelink2-proxy | grep "display <ip> battery"
+```
+
+A run-down on battery then gives the discharge curve and the last voltage
+the board reached before it went dark, without a cable, a meter or opening
+the case. That is what the threshold for *Please charge* before the radio
+starts is to be set from (the board was seen to start at ~3.2 V for the last
+time, 2026-12-05). The same option is worth keeping for **porting to other
+battery-powered boards**: their cells, regulators and power latches differ,
+so a low-battery threshold copied from this board would be a guess, and one
+run-down with this log replaces the guess with a measurement. It also shows
+how far the WiFi start pulls the cell down, which is where a weak battery
+fails first.
+
 ### Power hold, from reset
 
 The rail is latched by GPIO12 and coasts only briefly with it floating, so
