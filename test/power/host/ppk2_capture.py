@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Capture one coreink-power-probe run with a Nordic PPK2 and report per step.
+
+The PPK2 powers the Core Ink (source mode) through BAT/GND, records current at
+100 kHz together with its logic inputs D0 (MARK_SEG, G25) and D1 (MARK_ID,
+G26), and this script cuts the trace into the probe's steps by those markers.
+See ../SETUP.md for the wiring and ../TESTPLAN.md for the steps.
+
+    python3 ppk2_capture.py --voltage 3700            # one run at 3.7 V
+    python3 ppk2_capture.py --voltage 4100 --voltage 3700 --voltage 3400
+    python3 ppk2_capture.py --analyse results/<run>   # redo the report
+
+Writes results/<date>-<time>-<mV>mV/: report.md, segments.csv, events.csv,
+trace_1khz.csv.gz (1 ms means, for plots) and meta.json.
+
+Needs: pip install ppk2-api numpy. The ppk2-api calls used here follow that
+package's README (IRNAS/ppk2-api-python); check them against the installed
+version on the first run (see ../CLAUDE.md).
+
+GPL-3.0, like the firmware it measures.
+"""
+
+import argparse
+import csv
+import datetime
+import gzip
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+RATE = 100_000          # PPK2 samples per second
+BIN = RATE // 1000      # samples per 1 ms bin of the saved trace
+END_ID = 30             # must match END_ID in the probe
+
+# Step names and kinds, mirroring STEPS[] in coreink-power-probe.ino. The
+# probe is the source; keep this table in step with it.
+STEPS = {
+    1: ("deep sleep, timer only", "sleep"),
+    2: ("deep sleep, + ext1 (down)", "sleep"),
+    3: ("deep sleep, + ULP 50 ms (production)", "sleep"),
+    4: ("deep sleep, + ULP 100 ms", "sleep"),
+    5: ("deep sleep, + ULP 20 ms", "sleep"),
+    6: ("wake from deep sleep (2 s sleeps)", "wake"),
+    7: ("CPU idle (delay) 240 MHz", "steady"),
+    8: ("CPU busy 240 MHz", "steady"),
+    9: ("CPU idle (delay) 80 MHz", "steady"),
+    10: ("CPU busy 80 MHz", "steady"),
+    11: ("light sleep, timer", "steady"),
+    12: ("M5.begin + panel clear", "event"),
+    13: ("panel draw, quality", "event"),
+    14: ("panel draw, fast", "event"),
+    15: ("WiFi join, scan + DHCP", "event"),
+    16: ("WiFi join, cached channel/BSSID + DHCP", "event"),
+    17: ("WiFi joined, idle, modem sleep (default)", "steady"),
+    18: ("WiFi joined, idle, no power save", "steady"),
+    19: ("GET /carelink/nohistory", "event"),
+    20: ("GET /carelink/trend12h", "event"),
+    21: ("board off, RTC alarm on", "off"),
+}
+
+
+# ---------------------------------------------------------------- capture
+
+def open_ppk2(port):
+    from ppk2_api.ppk2_api import PPK2_API
+    if not port:
+        found = PPK2_API.list_devices()
+        if not found:
+            sys.exit("no PPK2 found (is it plugged in, and is the user in group dialout?)")
+        if len(found) > 1:
+            sys.exit("several PPK2s found, pick one with --port: %s" % found)
+        port = found[0][0] if isinstance(found[0], (tuple, list)) else found[0]
+    ppk2 = PPK2_API(port, timeout=1, write_timeout=1, exclusive=True)
+    ppk2.get_modifiers()
+    return ppk2, port
+
+
+def capture(ppk2, voltage_mv, max_s, settle_s):
+    """Run one sequence from DUT power-on to the probe's END_ID. Returns the
+    edge events (exact sample positions, with the cumulative current there)
+    and the 1 ms trace."""
+    ppk2.use_source_meter()
+    ppk2.set_source_voltage(voltage_mv)
+    ppk2.toggle_DUT_power("OFF")
+    time.sleep(settle_s)
+    ppk2.start_measuring()
+    ppk2.toggle_DUT_power("ON")     # the probe starts its run at power-on
+
+    events = []            # (sample index, kind, cumulative uA*samples)
+    trace = []             # (mean uA, seg, id) per 1 ms
+    n_total = 0
+    cum = 0.0
+    prev_d0 = prev_d1 = 0
+    rest_cur = np.empty(0)
+    rest_d0 = np.empty(0, dtype=np.uint8)
+    rest_d1 = np.empty(0, dtype=np.uint8)
+    ids_since_seg = 0
+    end_at = None
+    t0 = time.time()
+    try:
+        while time.time() - t0 < max_s:
+            raw = ppk2.get_data()
+            if not raw:
+                time.sleep(0.01)
+                continue
+            samples, raw_digital = ppk2.get_samples(raw)
+            if not samples:
+                continue
+            ch = ppk2.digital_channels(raw_digital)
+            cur = np.asarray(samples, dtype=float)          # microamps
+            d0 = np.asarray(ch[0], dtype=np.uint8)
+            d1 = np.asarray(ch[1], dtype=np.uint8)
+
+            csum = np.cumsum(cur) + cum                      # cumulative at each sample (inclusive)
+            def at(i):                                       # cumulative BEFORE sample i
+                return cum if i == 0 else csum[i - 1]
+            p0 = np.concatenate(([prev_d0], d0))
+            p1 = np.concatenate(([prev_d1], d1))
+            up0 = np.flatnonzero((p0[1:] == 1) & (p0[:-1] == 0))
+            dn0 = np.flatnonzero((p0[1:] == 0) & (p0[:-1] == 1))
+            up1 = np.flatnonzero((p1[1:] == 1) & (p1[:-1] == 0))
+            for i in sorted([(i, "seg_up") for i in up0] + [(i, "seg_down") for i in dn0] +
+                            [(i, "id") for i in up1]):
+                idx, kind = i
+                events.append((n_total + idx, kind, at(idx)))
+                if kind == "id":
+                    ids_since_seg += 1
+                elif kind == "seg_up":
+                    ids_since_seg = 0
+            prev_d0, prev_d1 = int(d0[-1]), int(d1[-1])
+            cum = float(csum[-1])
+            n_total += len(cur)
+
+            # 1 ms bins for the saved trace
+            rest_cur = np.concatenate((rest_cur, cur))
+            rest_d0 = np.concatenate((rest_d0, d0))
+            rest_d1 = np.concatenate((rest_d1, d1))
+            nb = len(rest_cur) // BIN
+            if nb:
+                c = rest_cur[:nb * BIN].reshape(nb, BIN).mean(axis=1)
+                s0 = rest_d0[:nb * BIN].reshape(nb, BIN).max(axis=1)
+                s1 = rest_d1[:nb * BIN].reshape(nb, BIN).max(axis=1)
+                trace.extend(zip(c.tolist(), s0.tolist(), s1.tolist()))
+                rest_cur, rest_d0, rest_d1 = rest_cur[nb * BIN:], rest_d0[nb * BIN:], rest_d1[nb * BIN:]
+
+            # The end: END_ID pulses with no segment after them for a second.
+            if ids_since_seg >= END_ID and end_at is None:
+                end_at = time.time()
+            if end_at and time.time() - end_at > 1.5:
+                break
+    finally:
+        ppk2.stop_measuring()
+        ppk2.toggle_DUT_power("OFF")
+    return events, trace, end_at is not None
+
+
+# --------------------------------------------------------------- analysis
+
+def analyse(events, trace):
+    """Segments from the marker events: one row per measured segment."""
+    tr = np.asarray([t[0] for t in trace]) if trace else np.empty(0)
+    rows = []
+    count, open_seg = 0, None
+    last_down = None
+    for idx, kind, cum in events:
+        if kind == "id":
+            if count == 0 and last_down is not None and last_down[1] == 21:
+                rows.append(off_gap(tr, last_down[0], idx))
+            count += 1
+            last_down = None
+        elif kind == "seg_up":
+            open_seg = (idx, cum, count)
+            count = 0
+        elif kind == "seg_down" and open_seg:
+            start, c0, sid = open_seg
+            dur = (idx - start) / RATE
+            charge_uc = (cum - c0) / RATE                    # uA*s = uC
+            b0, b1 = start // BIN, max(start // BIN + 1, idx // BIN)
+            seg = tr[b0:b1] if len(tr) else np.empty(0)
+            row = {
+                "id": sid, "name": STEPS.get(sid, ("?", "?"))[0], "kind": STEPS.get(sid, ("?", "?"))[1],
+                "start_s": start / RATE, "duration_s": dur,
+                "charge_uC": charge_uc, "avg_uA": charge_uc / dur if dur else 0.0,
+                "median_uA": float(np.median(seg)) if len(seg) else float("nan"),
+                "peak_1ms_uA": float(seg.max()) if len(seg) else float("nan"),
+            }
+            if row["kind"] == "wake":
+                # The sleep floor is the median; what is above it is the wake.
+                row["wake_cost_uC"] = charge_uc - row["median_uA"] * dur
+            rows.append(row)
+            open_seg = None
+            last_down = (idx, sid)
+    # an id followed directly by another id (or the end) was a skipped step
+    seen = {r["id"] for r in rows}
+    skipped = [i for i in STEPS if i not in seen]
+    return rows, skipped
+
+
+def off_gap(tr, down_idx, next_id_idx):
+    """Step 21: from the rail dropping to the next boot's first pulse."""
+    b0, b1 = down_idx // BIN + 200, next_id_idx // BIN - 3500   # skip the fall and the boot
+    seg = tr[b0:b1] if b1 > b0 else np.empty(0)
+    dur = (next_id_idx - down_idx) / RATE
+    return {"id": 21, "name": "board off (between rail drop and RTC power-on)", "kind": "off",
+            "start_s": down_idx / RATE, "duration_s": dur, "charge_uC": float("nan"),
+            "avg_uA": float(seg.mean()) if len(seg) else float("nan"),
+            "median_uA": float(np.median(seg)) if len(seg) else float("nan"),
+            "peak_1ms_uA": float(seg.max()) if len(seg) else float("nan")}
+
+
+def summarise(rows):
+    """Per step: repeats, and the mean of each figure over them."""
+    by = {}
+    for r in rows:
+        by.setdefault((r["id"], r["name"], r["kind"]), []).append(r)
+    out = []
+    for (sid, name, kind), rs in sorted(by.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        def m(k):
+            v = [x[k] for x in rs if k in x and x[k] == x[k]]
+            return (sum(v) / len(v), (max(v) - min(v)) if len(v) > 1 else 0.0) if v else (float("nan"), 0.0)
+        out.append({"id": sid, "name": name, "kind": kind, "n": len(rs),
+                    "duration_s": m("duration_s"), "avg_uA": m("avg_uA"),
+                    "median_uA": m("median_uA"), "peak_1ms_uA": m("peak_1ms_uA"),
+                    "charge_uC": m("charge_uC"), "wake_cost_uC": m("wake_cost_uC")})
+    return out
+
+
+def fmt(v, unit, scale=1.0, nd=1):
+    if v != v:
+        return "-"
+    return ("%." + str(nd) + "f %s") % (v * scale, unit)
+
+
+def write_report(outdir, meta, rows, skipped):
+    s = summarise(rows)
+    v = meta["voltage_mV"] / 1000.0
+    lines = ["# Core Ink power probe, %s, %.2f V" % (meta["started"], v), "",
+             "Probe sequence complete: %s. Repo commit %s. PPK2 %s." %
+             ("yes" if meta["complete"] else "**no** (timed out)", meta.get("git", "?"), meta.get("port", "?")),
+             "", "Figures are means over the repeats; the range (max - min) in brackets where n > 1.",
+             "Charge in µC (1 mAh = 3.6 C); energy = charge x %.2f V." % v, "",
+             "| id | step | n | duration | average | median | peak (1 ms) | charge | energy |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for r in s:
+        cu, rng = r["charge_uC"]
+        energy = fmt(cu * v, "mJ", 1e-3, 2) if r["kind"] in ("event", "wake") else "-"
+        charge = fmt(cu, "µC", 1, 0) + (" (±%.0f)" % (rng / 2) if r["n"] > 1 and rng else "")
+        if r["kind"] == "wake":
+            wc, wr = r["wake_cost_uC"]
+            charge = "wake: " + fmt(wc, "µC", 1, 0) + (" (±%.0f)" % (wr / 2) if wr else "")
+            energy = fmt(wc * v, "mJ", 1e-3, 2)
+        lines.append("| %d | %s | %d | %s | %s | %s | %s | %s | %s |" % (
+            r["id"], r["name"], r["n"], fmt(r["duration_s"][0], "s", 1, 3),
+            fmt(r["avg_uA"][0], "mA", 1e-3, 3), fmt(r["median_uA"][0], "mA", 1e-3, 3),
+            fmt(r["peak_1ms_uA"][0], "mA", 1e-3, 1), charge, energy))
+    if skipped:
+        lines += ["", "Skipped or not seen: " + ", ".join("%d (%s)" % (i, STEPS[i][0]) for i in skipped) +
+                  ". WiFi and HTTP steps are skipped when the board has no settings in NVS "
+                  "(set it up with the real firmware first) or cannot reach the network or proxy."]
+    lines += ["", "Raw: segments.csv (every repeat), events.csv (marker edges), trace_1khz.csv.gz (1 ms means)."]
+    open(os.path.join(outdir, "report.md"), "w").write("\n".join(lines) + "\n")
+    with open(os.path.join(outdir, "segments.csv"), "w", newline="") as f:
+        keys = ["id", "name", "kind", "start_s", "duration_s", "charge_uC", "avg_uA", "median_uA",
+                "peak_1ms_uA", "wake_cost_uC"]
+        w = csv.DictWriter(f, fieldnames=keys, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+
+
+def save_raw(outdir, events, trace):
+    with open(os.path.join(outdir, "events.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["sample", "kind", "cum_uA_samples"])
+        w.writerows(events)
+    with gzip.open(os.path.join(outdir, "trace_1khz.csv.gz"), "wt") as f:
+        f.write("ms,mean_uA,seg,id\n")
+        for i, (c, s0, s1) in enumerate(trace):
+            f.write("%d,%.1f,%d,%d\n" % (i, c, s0, s1))
+
+
+def load_raw(outdir):
+    events = []
+    with open(os.path.join(outdir, "events.csv")) as f:
+        for r in csv.DictReader(f):
+            events.append((int(r["sample"]), r["kind"], float(r["cum_uA_samples"])))
+    trace = []
+    with gzip.open(os.path.join(outdir, "trace_1khz.csv.gz"), "rt") as f:
+        for r in csv.DictReader(f):
+            trace.append((float(r["mean_uA"]), int(r["seg"]), int(r["id"])))
+    return events, trace
+
+
+def git_rev():
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        rev = subprocess.run(["git", "-C", here, "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", here, "status", "--porcelain"],
+                               capture_output=True, text=True).stdout.strip()
+        return rev + ("-dirty" if dirty else "")
+    except OSError:
+        return "?"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--voltage", type=int, action="append",
+                    help="source voltage in mV; repeat for a series (default 3700)")
+    ap.add_argument("--port", help="PPK2 serial port (default: the only one found)")
+    ap.add_argument("--max-s", type=int, default=900, help="give up after this many seconds per run")
+    ap.add_argument("--results", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results"))
+    ap.add_argument("--note", default="", help="free text for meta.json (board, battery, room temperature)")
+    ap.add_argument("--analyse", metavar="RUNDIR", help="redo the report of a saved run, no capture")
+    a = ap.parse_args()
+
+    if a.analyse:
+        meta = json.load(open(os.path.join(a.analyse, "meta.json")))
+        events, trace = load_raw(a.analyse)
+        rows, skipped = analyse(events, trace)
+        write_report(a.analyse, meta, rows, skipped)
+        print(open(os.path.join(a.analyse, "report.md")).read())
+        return
+
+    ppk2, port = open_ppk2(a.port)
+    for mv in a.voltage or [3700]:
+        if not 3000 <= mv <= 4400:
+            sys.exit("%d mV is outside 3000-4400, the range of a LiPo cell" % mv)
+        started = datetime.datetime.now()
+        print("run at %d mV, started %s" % (mv, started.strftime("%H:%M:%S")))
+        events, trace, complete = capture(ppk2, mv, a.max_s, settle_s=2.0)
+        outdir = os.path.join(a.results, started.strftime("%Y%m%d-%H%M%S") + "-%dmV" % mv)
+        os.makedirs(outdir, exist_ok=True)
+        meta = {"started": started.isoformat(timespec="seconds"), "voltage_mV": mv, "complete": complete,
+                "git": git_rev(), "port": port, "host": platform.node(), "python": platform.python_version(),
+                "rate_hz": RATE, "note": a.note, "samples": len(trace) * BIN}
+        json.dump(meta, open(os.path.join(outdir, "meta.json"), "w"), indent=1)
+        save_raw(outdir, events, trace)
+        rows, skipped = analyse(events, trace)
+        write_report(outdir, meta, rows, skipped)
+        print(open(os.path.join(outdir, "report.md")).read())
+        print("saved in", os.path.abspath(outdir))
+
+
+if __name__ == "__main__":
+    main()

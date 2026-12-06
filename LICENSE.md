@@ -8,6 +8,7 @@ carries the full text of its own.
 | `proxy/`, `appliance/` | GNU Affero General Public License v3.0 | [`proxy/LICENSE`](proxy/LICENSE), [`appliance/LICENSE`](appliance/LICENSE) |
 | `firmware/` | GNU General Public License v3.0 | [`firmware/LICENSE`](firmware/LICENSE) |
 | `desktop/` | GNU General Public License v3.0 | [`desktop/LICENSE`](desktop/LICENSE) |
+| `test/` | GNU General Public License v3.0 | [`firmware/LICENSE`](firmware/LICENSE) |
 | `docs/`, the files in the root | describe both; treat as AGPL-3.0 | |
 
 The display, the desktop monitor and the proxy are separate programs that

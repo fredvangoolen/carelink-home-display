@@ -85,6 +85,8 @@ proxy settings (choose *do not erase*). The page always carries the
 - [docs/display-messages.md](docs/display-messages.md) — every message the
   display can show, which one wins, what triggers it and when it clears;
   the rules the display, the desktop app and the live page share.
+- [test/power/](test/power/README.md) — energy measurements on the Core Ink with a
+  Nordic PPK2: probe firmware, capture script, test plan, bench setup.
 - [docs/lessons.md](docs/lessons.md) — things that cost a day to find out.
 - [docs/testing.md](docs/testing.md) — test builds, what is verified on
   hardware, and what is still untested.

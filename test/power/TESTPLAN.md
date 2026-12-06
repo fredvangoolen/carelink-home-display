@@ -1,0 +1,133 @@
+# Test plan: Core Ink energy characterisation
+
+## 1. Purpose
+
+Measure where the Core Ink's energy goes, step by step, so the next phase can
+(a) make it run as long as possible on one charge and (b) show *Please charge*
+reliably before the battery is gone. The firmware analysis behind this is in
+`firmware/minimed-coreink/README.md`, "Energy"; the incident that started it
+(a display that ran flat without the message, 2026-12-05) in
+`docs/testing.md`.
+
+Questions this plan answers, in order of how much they decide:
+
+1. **Sleep current between polls**, board-level. The rough budget says 2-3 mA;
+   if true, sleep dominates and only switching the board off between polls
+   (RTC alarm) is a big lever.
+2. **The cost of the ULP** watching the switch at 20, 50 and 100 ms.
+3. **The cost of one poll cycle**, part by part: wake, panel clear, WiFi join,
+   HTTP, panel draw.
+4. **The CPU's share**: idle and busy, 240 against 80 MHz; light sleep.
+5. **The board switched off**, with only the RTC alive.
+6. **Behaviour against supply voltage**, down to where the board stops: the
+   basis for the *Please charge* threshold.
+
+## 2. Items under test
+
+| Item | Version |
+|---|---|
+| Hardware | one spare M5Stack Core Ink, internal battery disconnected; note the unit in `--note` |
+| Probe firmware | `test/power/coreink-power-probe/`, at the repository commit recorded in each run's `meta.json` |
+| Host software | `test/power/host/ppk2_capture.py`, same commit |
+| Instrument | Nordic PPK2, source mode, 100 kHz |
+
+The probe isolates primitives, not the product: it does what the firmware
+does (same core, libraries, panel calls, WiFi calls, ULP program), one thing
+per segment. Phase 2 (section 8) measures the real firmware.
+
+## 3. Method
+
+- **One trace per run.** The PPK2 powers the board (source mode) and records
+  current plus two logic inputs. The probe runs a fixed sequence of steps; it
+  raises MARK_SEG (G25) for exactly the measured part of each step and, just
+  before, announces the step's id as pulses on MARK_ID (G26). The host script
+  cuts the trace by those edges, so every number in the report belongs to a
+  named step, with sample precision (10 µs).
+- **Charge, not just current.** For events (a WiFi join, a panel draw) the
+  figure that matters is charge per event (µC) or energy (mJ); for states
+  (sleep, idle) it is average and median current. The median shows the floor
+  of a state without its spikes.
+- **Repeats inside a run** (3 for events, 10 for wakes) and **three runs per
+  configuration**; the report gives means and the spread.
+- **Supply voltages**: 4.1 V (full), 3.7 V (nominal), 3.4 V (nearly empty);
+  then lower in 100 mV steps until steps fail (section 6, T-V).
+- **Controls**: same board, leads, position, WiFi spot and proxy throughout;
+  room temperature recorded. Before the first run of a day, a run with the
+  board disconnected (open VOUT) checks the PPK2's zero offset.
+
+## 4. Steps (the probe's sequence)
+
+Ids are the contract between the probe and the host script.
+
+| Id | Step | Measured segment | Reported | Question |
+|---|---|---|---|---|
+| 1 | deep sleep, timer only | 30 s | avg, median | 1 |
+| 2 | deep sleep + ext1 (down pin) | 30 s | avg, median | 1 |
+| 3 | deep sleep + ext1 + ULP 50 ms (production) | 30 s | avg, median | 1, 2 |
+| 4 | same, ULP 100 ms | 30 s | avg, median | 2 |
+| 5 | same, ULP 20 ms | 30 s | avg, median | 2 |
+| 6 | wake from deep sleep, 10 x 2 s sleeps | sleep + wake | charge per wake above the floor | 3 |
+| 7/8 | CPU idle (`delay`) / busy, 240 MHz | 5 s | avg | 4 |
+| 9/10 | the same at 80 MHz | 5 s | avg | 4 |
+| 11 | light sleep, timer | 5 s | avg | 4 |
+| 12 | `M5.begin()` with panel clear, as every firmware wake | the call | charge, duration | 3 |
+| 13 | panel draw, quality waveform (x3) | draw + wait | charge, duration | 3 |
+| 14 | panel draw, fast waveform (x3) | draw + wait | charge, duration | 3 |
+| 15 | WiFi join with scan, DHCP included (x3) | join | charge, duration | 3 |
+| 16 | WiFi join with cached channel and BSSID (x3) | join | charge, duration | 3 |
+| 17 | WiFi joined and idle, modem sleep (default) | 5 s | avg | 3 |
+| 18 | WiFi joined and idle, no power save | 5 s | avg | 3 |
+| 19 | GET `/carelink/nohistory` (x3) | request to close | charge, duration | 3 |
+| 20 | GET `/carelink/trend12h` (x3) | request to close | charge, duration | 3 |
+| 21 | board off, RTC alarm switches it on after 30 s | rail drop to next boot | avg, median | 1, 5 |
+| 30 | end of run | - | - | - |
+
+## 5. Pass criteria for a run
+
+A run counts when:
+
+- `meta.json` says `complete: true` (the end marker arrived);
+- every step appears, or a skip is explained (no WiFi settings, proxy
+  unreachable) in the run's note;
+- repeats of one event differ by less than 20 % in charge; WiFi steps may
+  exceed that, which is itself a finding (note the RSSI from the serial log
+  of a USB rehearsal);
+- the sleep steps' median is flat (no periodic spikes beyond the ULP's).
+
+A run that fails these is kept in `results/` but marked as such in its
+report, and not used for conclusions.
+
+## 6. Test runs
+
+| Run | What | Purpose |
+|---|---|---|
+| T-0 | open VOUT, 30 s | PPK2 zero offset |
+| T-1 | full sequence at 3.7 V, x3 | the baseline |
+| T-2 | full sequence at 4.1 V and 3.4 V, x3 each | how the costs move with the cell's charge |
+| T-V | sequence at 3.3, 3.2, 3.1, 3.0 V | where WiFi, the panel and the boot start failing: the floor for *Please charge* |
+| T-R | a USB rehearsal before T-1: probe on USB, serial log watched, no PPK2 | checks the sequence runs, WiFi joins and the proxy answers, so the PPK2 runs are not wasted |
+
+## 7. Outputs
+
+Each run writes `results/<date>-<time>-<mV>mV/` with `report.md` (per step),
+`segments.csv` (every repeat), `events.csv` (marker edges, exact), the 1 ms
+trace (`trace_1khz.csv.gz`, not committed) and `meta.json` (commit, voltage,
+PPK2 port, host, note). Reports and CSVs are committed; traces stay on the
+lab machine.
+
+From T-1 and T-2, a **battery-life model**: sleep current x time + per-poll
+charge x 288 polls a day + switch sessions, against 390 mAh. It must name
+which line dominates and how many days each optimisation in the firmware
+README would add.
+
+## 8. Phase 2 (not in the probe)
+
+- **The real firmware, instrumented**: a test build of
+  `firmware/minimed-coreink` that drives the same two markers around its own
+  phases (boot, WiFi, fetch, draw, sleep), measured over 24 h. Validates the
+  model against the product.
+- **Optimisation variants**, one at a time against that baseline: 80 MHz;
+  panel clear every N wakes; ULP period; light sleep in switch sessions;
+  board off between polls.
+- **The low-battery path**: the up-front voltage check and *Please charge*,
+  tested by lowering the PPK2's voltage during a run.
