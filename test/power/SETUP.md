@@ -61,6 +61,11 @@ real battery, and the low end of the curve is where the next phase's
 - **The PPK2's logic VCC must be connected** (to `3V3`), or D0/D1 read
   nothing. The markers draw microamps from the board; that is within the
   measurement's noise and the same for every step.
+- **D2-D7 stay unconnected.** With the board unpowered the logic inputs have
+  no reference and read high; the script takes D2-D7 all high as "board not
+  powered yet" and ignores the markers then. (While the board is switched off
+  in step 21 only D0/D1 read high; the analysis recognises that from the step
+  order.)
 - **One variable at a time.** Same board, same leads, same WiFi spot, same
   proxy, at room temperature. Write anything unusual in `--note`.
 - **Supply voltage stays within 3.0-4.4 V** (a LiPo's range); the script
@@ -76,20 +81,23 @@ On the lab machine, after cloning the repository:
 ```bash
 # Arduino CLI and the same core and libraries as the firmware
 # (versions: .github/workflows/firmware.yml)
+arduino-cli core update-index
 arduino-cli core install esp32:esp32@3.3.11
-arduino-cli lib install M5GFX@0.2.28 M5Unified@0.2.21 ArduinoJson@7.4.3
+# --no-deps: M5Unified would otherwise pull the newest M5GFX
+arduino-cli lib install --no-deps M5GFX@0.2.28 M5Unified@0.2.21 ArduinoJson@7.4.3
 
 # flash the probe (USB on the Core Ink, battery disconnected or PPK2 off)
 FQBN=esp32:esp32:m5stack_coreink:PartitionScheme=huge_app
 arduino-cli compile --fqbn "$FQBN" --upload -p /dev/ttyACM0 test/power/coreink-power-probe
 
 # host side
-python3 -m venv ~/ppk2-venv && . ~/ppk2-venv/bin/activate
-pip install -r test/power/host/requirements.txt
+uv venv test/power/host/.venv        # or python3 -m venv + pip, the same
+uv pip install --python test/power/host/.venv -r test/power/host/requirements.txt
 sudo usermod -aG dialout "$USER"     # once; log out and in again
 ```
 
-Then unplug the Core Ink's USB and run, from the repository root:
+Then unplug the Core Ink's USB and run, from the repository root (with the
+venv's `python3`, `test/power/host/.venv/bin/python3`, or the venv activated):
 
 ```bash
 python3 test/power/host/ppk2_capture.py --voltage 3700 --note "board #3, 21 C, desk spot B"

@@ -32,21 +32,23 @@ README.md, SETUP.md and TESTPLAN.md first.
 - Conclusions need three runs per configuration and a difference larger than
   the spread between them.
 
-## Not yet verified (first lab session)
+## Verified in the first lab session (2026-12-07)
 
-- The `ppk2-api` calls (`list_devices`, `use_source_meter`,
-  `set_source_voltage`, `toggle_DUT_power`, `start_measuring`, `get_data`,
-  `get_samples`, `digital_channels`) were written from that package's README,
-  without a PPK2. Check them against the installed version: in particular
-  what `list_devices()` returns and that `digital_channels()` gives channel
-  D0 as index 0.
-- The probe has compiled but not run. Do a USB rehearsal first (TESTPLAN.md,
-  T-R): serial at 115200 shows each step, the WiFi join and the bytes fetched.
-- Step 21 (board off, `M5.Power.timerSleep`) must switch the board off on the
-  PPK2's supply; if it does not, the probe says "board did not switch off" and
-  the step's figures are not an off-state measurement.
-- The off-gap analysis skips 3.5 s before the next boot's pulses; check on
-  the first trace that this covers the boot (the 3 s settle plus the ROM).
+- `ppk2-api` 0.9.2 on a real PPK2: `list_devices()` returns port names,
+  D0 is bit 0. But `get_samples()` loses the 4-byte word alignment after a
+  read shorter than the sample it has to finish, and decodes garbage from
+  then on (false marker edges, wrong step ids). The script hands it whole
+  samples only; keep that.
+- The logic inputs take their reference from the board's 3V3. Before
+  power-on all eight read high (masked: D2-D7 must stay unconnected); while
+  the board is off in step 21 D0/D1 read high. The analysis takes the off
+  period from the rail drop to the board driving the pins low at power-on.
+- USB rehearsal (T-R) passed: every step runs, WiFi joins, the proxy answers.
+- Step 21: the board does switch off on the PPK2's supply (about 1 µA).
+  On USB it cannot, and M5Unified resets the chip instead of returning, so
+  "board did not switch off" never prints there; the trace is the proof.
+- A board that never ran the real firmware has no `minimed` namespace: set
+  it up first (SETUP.md, "The board"), or the WiFi and HTTP steps are skipped.
 
 ## Where results go next
 

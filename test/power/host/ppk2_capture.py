@@ -101,20 +101,34 @@ def capture(ppk2, voltage_mv, max_s, settle_s):
     rest_d1 = np.empty(0, dtype=np.uint8)
     ids_since_seg = 0
     end_at = None
+    pending = b""
     t0 = time.time()
     try:
         while time.time() - t0 < max_s:
-            raw = ppk2.get_data()
+            # Whole 4-byte samples only: get_samples() (ppk2-api 0.9.2) loses
+            # the word alignment when a read is shorter than the sample it has
+            # to finish, and every sample after that decodes as garbage,
+            # marker bits included. Keep the tail for the next read instead.
+            raw = pending + ppk2.get_data()
+            whole = len(raw) // 4 * 4
+            raw, pending = raw[:whole], raw[whole:]
             if not raw:
                 time.sleep(0.01)
                 continue
             samples, raw_digital = ppk2.get_samples(raw)
             if not samples:
                 continue
-            ch = ppk2.digital_channels(raw_digital)
             cur = np.asarray(samples, dtype=float)          # microamps
-            d0 = np.asarray(ch[0], dtype=np.uint8)
-            d1 = np.asarray(ch[1], dtype=np.uint8)
+            bits = np.asarray(raw_digital, dtype=np.uint8)
+            # The logic inputs take their reference from the board's 3V3.
+            # Before the PPK2 powers the board every input reads high; D2-D7
+            # are unconnected and read low on a powered board, so all six
+            # high means no reference, and the markers count as low. (While
+            # the board is switched off in step 21 only D0/D1 read high:
+            # analyse() handles that case.)
+            powered = (bits & 0xFC) != 0xFC
+            d0 = (bits & 1) * powered
+            d1 = ((bits >> 1) & 1) * powered
 
             csum = np.cumsum(cur) + cum                      # cumulative at each sample (inclusive)
             def at(i):                                       # cumulative BEFORE sample i
@@ -167,10 +181,22 @@ def analyse(events, trace):
     rows = []
     count, open_seg = 0, None
     last_down = None
-    for idx, kind, cum in events:
+    off_from = None
+    for n, (idx, kind, cum) in enumerate(events):
+        # Step 21 switched the board off: as the rail drops, D0/D1 lose their
+        # reference and read high (a seg_up within 10 ms of step 21's
+        # seg_down, no pulses between) until the RTC powers the board on and
+        # it drives them low again. Nothing in between is a marker.
+        if off_from is not None:
+            if kind == "seg_down":
+                rows.append(off_gap(tr, off_from, idx))
+                off_from, count, open_seg, last_down = None, 0, None, None
+            continue
+        if (kind == "seg_up" and last_down is not None and last_down[1] == 21
+                and count == 0 and idx - last_down[0] < RATE // 100):
+            off_from = last_down[0]
+            continue
         if kind == "id":
-            if count == 0 and last_down is not None and last_down[1] == 21:
-                rows.append(off_gap(tr, last_down[0], idx))
             count += 1
             last_down = None
         elif kind == "seg_up":
@@ -201,11 +227,12 @@ def analyse(events, trace):
     return rows, skipped
 
 
-def off_gap(tr, down_idx, next_id_idx):
-    """Step 21: from the rail dropping to the next boot's first pulse."""
-    b0, b1 = down_idx // BIN + 200, next_id_idx // BIN - 3500   # skip the fall and the boot
+def off_gap(tr, down_idx, on_idx):
+    """Step 21: from the rail dropping to the RTC powering the board on (the
+    board driving its marker pins low again)."""
+    b0, b1 = down_idx // BIN + 200, on_idx // BIN - 5   # skip the fall
     seg = tr[b0:b1] if b1 > b0 else np.empty(0)
-    dur = (next_id_idx - down_idx) / RATE
+    dur = (on_idx - down_idx) / RATE
     return {"id": 21, "name": "board off (between rail drop and RTC power-on)", "kind": "off",
             "start_s": down_idx / RATE, "duration_s": dur, "charge_uC": float("nan"),
             "avg_uA": float(seg.mean()) if len(seg) else float("nan"),
@@ -337,7 +364,7 @@ def main():
         outdir = os.path.join(a.results, started.strftime("%Y%m%d-%H%M%S") + "-%dmV" % mv)
         os.makedirs(outdir, exist_ok=True)
         meta = {"started": started.isoformat(timespec="seconds"), "voltage_mV": mv, "complete": complete,
-                "git": git_rev(), "port": port, "host": platform.node(), "python": platform.python_version(),
+                "git": git_rev(), "port": port, "python": platform.python_version(),
                 "rate_hz": RATE, "note": a.note, "samples": len(trace) * BIN}
         json.dump(meta, open(os.path.join(outdir, "meta.json"), "w"), indent=1)
         save_raw(outdir, events, trace)

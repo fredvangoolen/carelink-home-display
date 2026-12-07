@@ -24,6 +24,6 @@ python3 test/power/host/ppk2_capture.py --voltage 3700 --note "board, temperatur
 The probe measures primitives in isolation; it is not the product. What it
 finds is checked against the real firmware in phase 2 (TESTPLAN.md, section 8).
 
-Status: written 2026-12-06 without a PPK2 at hand. The probe compiles; the
-analysis was checked on a synthetic trace; the capture side and the probe on
-hardware are untested until the first lab run.
+Status: first lab session 2026-12-07. The probe runs on hardware and the
+capture works with a real PPK2, after two fixes to the capture script
+(CLAUDE.md, "Verified in the first lab session").
