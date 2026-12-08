@@ -7,8 +7,14 @@ G26), and this script cuts the trace into the probe's steps by those markers.
 See ../SETUP.md for the wiring and ../TESTPLAN.md for the steps.
 
     python3 ppk2_capture.py --voltage 3700            # one run at 3.7 V
+    python3 ppk2_capture.py --voltage 3700 --repeat 3 # three runs, back to back
     python3 ppk2_capture.py --voltage 4100 --voltage 3700 --voltage 3400
     python3 ppk2_capture.py --analyse results/<run>   # redo the report
+
+The supply alone does not start a Core Ink: press its power button once the
+script asks. The probe then runs, switches itself off for 20 s and starts the
+next run on its RTC alarm, so one press covers the whole series; the script
+waits for it as long as it takes (--wait-s to limit that).
 
 Writes results/<date>-<time>-<mV>mV/: report.md, segments.csv, events.csv,
 trace_1khz.csv.gz (1 ms means, for plots) and meta.json.
@@ -80,31 +86,79 @@ def open_ppk2(port):
     return ppk2, port
 
 
-def capture(ppk2, voltage_mv, max_s, settle_s):
-    """Run one sequence from DUT power-on to the probe's END_ID. Returns the
-    edge events (exact sample positions, with the cumulative current there)
-    and the 1 ms trace."""
-    ppk2.use_source_meter()
-    ppk2.set_source_voltage(voltage_mv)
-    ppk2.toggle_DUT_power("OFF")
-    time.sleep(settle_s)
+PRE_START_MS = 5000      # trace kept from before a run's first pulse
+PROMPT_EVERY_S = 600
+GLITCH = 20             # samples (0.2 ms): a marker level shorter than this is noise;
+                        # the probe's shortest level is 1 ms
+
+
+def deglitch(x, prev, upto):
+    """x with every run of one level shorter than GLITCH samples replaced by
+    the level before it (prev at the start). Runs that start at or past upto
+    are only looked at, not counted: the caller holds them for the next
+    read. Returns the filtered levels and the number of glitches removed."""
+    edges = np.flatnonzero(np.diff(x)) + 1
+    if not len(edges) and (not len(x) or x[0] == prev):
+        return x, 0
+    y, level, n = x.copy(), prev, 0
+    for s, e in zip(np.concatenate(([0], edges)), np.concatenate((edges, [len(x)]))):
+        if x[s] == level:
+            continue
+        if e - s >= GLITCH:
+            level = x[s]
+        elif s < upto:
+            n += 1
+        y[s:e] = level
+    return y, n
+
+
+def capture(ppk2, max_s, wait_s, first):
+    """Measure one probe run, from its first pulse to its END_ID. The board
+    is already supplied; the run starts when it powers up (the power button
+    for the first run of a series, the probe's RTC alarm for the ones after
+    it). Waits for that up to wait_s (0: no limit), then up to max_s for the
+    end. Returns the edge events (sample positions from the start of the
+    kept trace, with the cumulative current there), the 1 ms trace, whether
+    the run completed, and when its first pulse came (None: it never
+    started)."""
+    # A fresh stream: what is left of the last one would cost the alignment.
+    time.sleep(0.1)
+    ppk2.ser.reset_input_buffer()
+    ppk2.remainder = {"sequence": b"", "len": 0}
     ppk2.start_measuring()
-    ppk2.toggle_DUT_power("ON")     # the probe starts its run at power-on
 
     events = []            # (sample index, kind, cumulative uA*samples)
     trace = []             # (mean uA, seg, id) per 1 ms
+    base = 0               # samples dropped from the front while waiting
     n_total = 0
     cum = 0.0
-    prev_d0 = prev_d1 = 0
+    prev_d0 = prev_d1 = None
     rest_cur = np.empty(0)
     rest_d0 = np.empty(0, dtype=np.uint8)
     rest_d1 = np.empty(0, dtype=np.uint8)
     ids_since_seg = 0
     end_at = None
     pending = b""
-    t0 = time.time()
+    hold_cur = np.empty(0)                       # samples held back to see if
+    hold_d0 = np.empty(0, dtype=np.uint8)        # a short marker level is a
+    hold_d1 = np.empty(0, dtype=np.uint8)        # glitch (deglitch())
+    glitches = 0
+    started = None
+    t_wait = t_prompt = time.time()
+    if first:
+        print("  press the Core Ink's power button (the supply alone does not start it)")
     try:
-        while time.time() - t0 < max_s:
+        while True:
+            now = time.time()
+            if started is None:
+                if wait_s and now - t_wait > wait_s:
+                    break
+                if now - t_prompt > PROMPT_EVERY_S:
+                    print("  %s: still waiting for the board; press its power button" %
+                          datetime.datetime.now().strftime("%H:%M"))
+                    t_prompt = now
+            elif now - started.timestamp() > max_s:
+                break
             # Whole 4-byte samples only: get_samples() (ppk2-api 0.9.2) loses
             # the word alignment when a read is shorter than the sample it has
             # to finish, and every sample after that decodes as garbage,
@@ -129,6 +183,31 @@ def capture(ppk2, voltage_mv, max_s, settle_s):
             powered = (bits & 0xFC) != 0xFC
             d0 = (bits & 1) * powered
             d1 = ((bits >> 1) & 1) * powered
+            # Run 3 of the first series had dropouts of a few samples on the
+            # markers, every ~5 ms in two windows near its end (cause not
+            # known; the current was fine). Filter levels shorter than
+            # GLITCH; hold back a short level at the end of a read until the
+            # next one shows how long it lasts.
+            cur = np.concatenate((hold_cur, cur))
+            d0 = np.concatenate((hold_d0, d0)).astype(np.uint8)
+            d1 = np.concatenate((hold_d1, d1)).astype(np.uint8)
+            keep = len(cur)
+            for x in (d0, d1):
+                e = np.flatnonzero(np.diff(x))
+                if len(e) and len(x) - (e[-1] + 1) < GLITCH:
+                    keep = min(keep, int(e[-1]) + 1)
+            hold_cur, hold_d0, hold_d1 = cur[keep:], d0[keep:], d1[keep:]   # raw levels
+            if prev_d0 is not None:
+                d0, g0 = deglitch(d0, prev_d0, keep)
+                d1, g1 = deglitch(d1, prev_d1, keep)
+                glitches += g0 + g1
+            cur, d0, d1 = cur[:keep], d0[:keep], d1[:keep]
+            if not len(cur):
+                continue
+            if prev_d0 is None:
+                # No edge at the first sample: a board switched off between
+                # runs reads D0/D1 high, and that is not a marker.
+                prev_d0, prev_d1 = int(d0[0]), int(d1[0])
 
             csum = np.cumsum(cur) + cum                      # cumulative at each sample (inclusive)
             def at(i):                                       # cumulative BEFORE sample i
@@ -141,7 +220,15 @@ def capture(ppk2, voltage_mv, max_s, settle_s):
             for i in sorted([(i, "seg_up") for i in up0] + [(i, "seg_down") for i in dn0] +
                             [(i, "id") for i in up1]):
                 idx, kind = i
-                events.append((n_total + idx, kind, at(idx)))
+                if started is None:
+                    if kind != "id":
+                        continue        # power-up edges before the first pulse
+                    if d0[min(idx + BIN, len(d0) - 1)]:
+                        continue        # D0 and D1 rising together: the board
+                                        # of the last run switching off
+                    started = datetime.datetime.now()
+                    print("  board up at %s" % started.strftime("%H:%M:%S"))
+                events.append((n_total + idx - base, kind, at(idx)))
                 if kind == "id":
                     ids_since_seg += 1
                 elif kind == "seg_up":
@@ -161,6 +248,12 @@ def capture(ppk2, voltage_mv, max_s, settle_s):
                 s1 = rest_d1[:nb * BIN].reshape(nb, BIN).max(axis=1)
                 trace.extend(zip(c.tolist(), s0.tolist(), s1.tolist()))
                 rest_cur, rest_d0, rest_d1 = rest_cur[nb * BIN:], rest_d0[nb * BIN:], rest_d1[nb * BIN:]
+            if started is None and len(trace) > 2 * PRE_START_MS:
+                # Waiting may take hours: keep only the last seconds before
+                # the run. Events are indexed from the start of the kept trace.
+                drop = len(trace) - PRE_START_MS
+                del trace[:drop]
+                base += drop * BIN
 
             # The end: END_ID pulses with no segment after them for a second.
             if ids_since_seg >= END_ID and end_at is None:
@@ -169,8 +262,7 @@ def capture(ppk2, voltage_mv, max_s, settle_s):
                 break
     finally:
         ppk2.stop_measuring()
-        ppk2.toggle_DUT_power("OFF")
-    return events, trace, end_at is not None
+    return events, trace, end_at is not None, started, glitches
 
 
 # --------------------------------------------------------------- analysis
@@ -180,36 +272,60 @@ def analyse(events, trace):
     tr = np.asarray([t[0] for t in trace]) if trace else np.empty(0)
     rows = []
     count, open_seg = 0, None
+    pulses = []            # sample index of each id pulse since the last segment
     last_down = None
     off_from = None
     for n, (idx, kind, cum) in enumerate(events):
         # Step 21 switched the board off: as the rail drops, D0/D1 lose their
         # reference and read high (a seg_up within 10 ms of step 21's
-        # seg_down, no pulses between) until the RTC powers the board on and
+        # seg_down) until the RTC powers the board on and
         # it drives them low again. Nothing in between is a marker.
         if off_from is not None:
             if kind == "seg_down":
                 rows.append(off_gap(tr, off_from, idx))
                 off_from, count, open_seg, last_down = None, 0, None, None
+                pulses = []
             continue
+        # (D1 may rise on the same sample as D0, so its edge can come first:
+        # pulses count only from 10 ms after a segment, and none follow 21.)
         if (kind == "seg_up" and last_down is not None and last_down[1] == 21
-                and count == 0 and idx - last_down[0] < RATE // 100):
+                and idx - last_down[0] < RATE // 100):
             off_from = last_down[0]
             continue
+        if kind == "seg_down" and not open_seg:
+            # The board powering up drives D0 low with no segment open:
+            # whatever was counted before it (the edges of the last run's
+            # board switching off) is not a step id.
+            count, pulses = 0, []
+            continue
         if kind == "id":
+            # The probe's pulses come every 2 ms; a pulse long after the last
+            # one with no segment between starts a new id (an edge as the
+            # board powers up came 3.4 s before step 1's id once).
+            if pulses and idx - pulses[-1] > RATE // 10:
+                count, pulses = 0, []
             count += 1
-            last_down = None
+            pulses.append(idx)
         elif kind == "seg_up":
+            # Every gap 2 ms (+-0.5: one late edge, 2.33 + 1.68 ms, is common
+            # and harmless), or the count is not to be trusted: once 16
+            # pulses arrived as 20, with two 3.1 ms gaps (cause not known).
+            gaps = np.diff(pulses) if len(pulses) > 1 else np.empty(0)
+            if len(gaps) and np.abs(gaps - 2 * BIN).max() > 0.5 * BIN:
+                count = -count          # unreadable: reported, never summed
             open_seg = (idx, cum, count)
-            count = 0
+            count, pulses = 0, []
         elif kind == "seg_down" and open_seg:
             start, c0, sid = open_seg
             dur = (idx - start) / RATE
             charge_uc = (cum - c0) / RATE                    # uA*s = uC
             b0, b1 = start // BIN, max(start // BIN + 1, idx // BIN)
             seg = tr[b0:b1] if len(tr) else np.empty(0)
+            name, skind = STEPS.get(sid, ("?", "?"))
+            if sid < 0:
+                sid, name = 0, "unreadable id (%d pulses, not every 2 ms)" % -sid
             row = {
-                "id": sid, "name": STEPS.get(sid, ("?", "?"))[0], "kind": STEPS.get(sid, ("?", "?"))[1],
+                "id": sid, "name": name, "kind": skind,
                 "start_s": start / RATE, "duration_s": dur,
                 "charge_uC": charge_uc, "avg_uA": charge_uc / dur if dur else 0.0,
                 "median_uA": float(np.median(seg)) if len(seg) else float("nan"),
@@ -340,7 +456,10 @@ def main():
     ap.add_argument("--voltage", type=int, action="append",
                     help="source voltage in mV; repeat for a series (default 3700)")
     ap.add_argument("--port", help="PPK2 serial port (default: the only one found)")
-    ap.add_argument("--max-s", type=int, default=900, help="give up after this many seconds per run")
+    ap.add_argument("--repeat", type=int, default=1, help="runs per voltage, back to back (default 1)")
+    ap.add_argument("--max-s", type=int, default=900, help="give up on a run this many seconds after its first pulse")
+    ap.add_argument("--wait-s", type=int, default=0,
+                    help="give up if a run has not started after this many seconds (default 0: wait as long as it takes)")
     ap.add_argument("--results", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results"))
     ap.add_argument("--note", default="", help="free text for meta.json (board, battery, room temperature)")
     ap.add_argument("--analyse", metavar="RUNDIR", help="redo the report of a saved run, no capture")
@@ -354,24 +473,44 @@ def main():
         print(open(os.path.join(a.analyse, "report.md")).read())
         return
 
-    ppk2, port = open_ppk2(a.port)
-    for mv in a.voltage or [3700]:
+    series = [mv for mv in (a.voltage or [3700]) for _ in range(a.repeat)]
+    for mv in series:
         if not 3000 <= mv <= 4400:
             sys.exit("%d mV is outside 3000-4400, the range of a LiPo cell" % mv)
-        started = datetime.datetime.now()
-        print("run at %d mV, started %s" % (mv, started.strftime("%H:%M:%S")))
-        events, trace, complete = capture(ppk2, mv, a.max_s, settle_s=2.0)
-        outdir = os.path.join(a.results, started.strftime("%Y%m%d-%H%M%S") + "-%dmV" % mv)
-        os.makedirs(outdir, exist_ok=True)
-        meta = {"started": started.isoformat(timespec="seconds"), "voltage_mV": mv, "complete": complete,
-                "git": git_rev(), "port": port, "python": platform.python_version(),
-                "rate_hz": RATE, "note": a.note, "samples": len(trace) * BIN}
-        json.dump(meta, open(os.path.join(outdir, "meta.json"), "w"), indent=1)
-        save_raw(outdir, events, trace)
-        rows, skipped = analyse(events, trace)
-        write_report(outdir, meta, rows, skipped)
-        print(open(os.path.join(outdir, "report.md")).read())
-        print("saved in", os.path.abspath(outdir))
+    ppk2, port = open_ppk2(a.port)
+    # Power the board once for the whole series: the probe switches itself
+    # off between runs and its RTC alarm starts the next one, so only the
+    # first run needs a press of the power button.
+    ppk2.use_source_meter()
+    ppk2.set_source_voltage(series[0])
+    ppk2.toggle_DUT_power("OFF")
+    time.sleep(2.0)
+    ppk2.toggle_DUT_power("ON")
+    try:
+        for n, mv in enumerate(series):
+            # Between runs the board is off (RESTART_GAP_S in the probe): a
+            # new voltage is set before the next run powers up.
+            ppk2.set_source_voltage(mv)
+            print("run %d of %d at %d mV" % (n + 1, len(series), mv))
+            events, trace, complete, started, glitches = capture(ppk2, a.max_s, a.wait_s, first=(n == 0))
+            if started is None:
+                sys.exit("  the board did not start within %d s; series stopped" % a.wait_s)
+            outdir = os.path.join(a.results, started.strftime("%Y%m%d-%H%M%S") + "-%dmV" % mv)
+            os.makedirs(outdir, exist_ok=True)
+            meta = {"started": started.isoformat(timespec="seconds"), "voltage_mV": mv, "complete": complete,
+                    "git": git_rev(), "port": port, "python": platform.python_version(),
+                    "rate_hz": RATE, "note": a.note, "samples": len(trace) * BIN,
+                    "marker_glitches": glitches}
+            if glitches:
+                print("  %d marker glitches filtered (levels under %.1f ms)" % (glitches, GLITCH / RATE * 1000))
+            json.dump(meta, open(os.path.join(outdir, "meta.json"), "w"), indent=1)
+            save_raw(outdir, events, trace)
+            rows, skipped = analyse(events, trace)
+            write_report(outdir, meta, rows, skipped)
+            print(open(os.path.join(outdir, "report.md")).read())
+            print("saved in", os.path.abspath(outdir))
+    finally:
+        ppk2.toggle_DUT_power("OFF")
 
 
 if __name__ == "__main__":

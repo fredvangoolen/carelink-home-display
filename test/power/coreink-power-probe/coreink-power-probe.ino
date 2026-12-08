@@ -12,10 +12,18 @@
 //   MARK_ID  (G26)  before each segment, the step's id as that many pulses
 //                   (1 ms high, 1 ms low), then a 5 ms gap, then MARK_SEG rises.
 //                   An id with no segment after it means the step was skipped.
-//   END_ID          announced once the sequence is over; the board then sleeps
-//                   with no wake source.
+//   END_ID          announced once the sequence is over; the board then
+//                   switches itself off for RESTART_GAP_S and the RTC alarm
+//                   starts the next run, until the PPK2 cuts the supply.
 //
-// The sequence starts on every power-on (the PPK2 switching DUT power on).
+// Every run starts with the RTC's interrupt cleared (v3): an RTC alarm that
+// has fired holds the BM8563's INT low until cleared, and its two 10 k
+// pull-ups then draw ~0.64 mA, which v2 measured into every step before
+// M5.begin() (whose default config disables the interrupt).
+//
+// The sequence starts on every power-on. Applying the supply alone does not
+// power a Core Ink up: the first run of a series needs a press of the power
+// button (or a pending RTC alarm); the runs after it follow by themselves.
 // It reads the WiFi and proxy settings from the main firmware's NVS
 // (namespace "minimed"): set the board up with the real firmware once, then
 // flash this. Nothing is written to NVS except one flag around the
@@ -26,6 +34,7 @@
 #include <M5Unified.h>
 #include <WiFi.h>
 #include <Preferences.h>
+#include <Wire.h>
 #include <lwip/netdb.h>
 #include "esp_sleep.h"
 #include "esp_wifi.h"
@@ -37,7 +46,11 @@
 #include "esp32/ulp.h"
 #include "probe_types.h"
 
-#define PROBE_VERSION "1"
+#define PROBE_VERSION "3"
+
+// Board off between runs: long enough for the host to stop, write a run and
+// start measuring again before the next run's first pulses.
+static const int RESTART_GAP_S = 20;
 
 // ------------------------------------------------------------------ pins
 
@@ -286,6 +299,39 @@ static void spin_ms(uint32_t ms) {
   while (esp_timer_get_time() < until) x++;
 }
 
+// The BM8563's control/status 2 register (0x01): AF (bit 3) and TF (bit 2)
+// are the fired flags, AIE (bit 1) and TIE (bit 0) let them drive INT low.
+// Writing 0 clears all four and releases INT. Returns what it was (0xFF: no
+// answer). Plain Wire, ended again: M5.begin() later sets up its own I2C.
+static uint8_t rtc_release_int() {
+  const uint8_t RTC = 0x51;
+  Wire.begin(21, 22);
+  uint8_t was = 0xFF;
+  Wire.beginTransmission(RTC);
+  Wire.write(0x01);
+  if (Wire.endTransmission(false) == 0 && Wire.requestFrom(RTC, (uint8_t)1) == 1)
+    was = Wire.read();
+  Wire.beginTransmission(RTC);
+  Wire.write(0x01);
+  Wire.write(0x00);
+  Wire.endTransmission();
+  Wire.end();
+  return was;
+}
+
+// END_ID, then the board off for RESTART_GAP_S: the RTC alarm powers it on
+// with no "off" flag set, which is a new run. On USB the board cannot switch
+// off (M5Unified then resets the chip itself); the restart covers the rest.
+static void end_of_run() {
+  announce(END_ID);
+  if (!m5_started) m5_begin(false);
+  M5.Display.powerSaveOn();
+  Serial.flush();
+  M5.Power.timerSleep(RESTART_GAP_S);
+  delay(RESTART_GAP_S * 1000);
+  esp_restart();
+}
+
 void setup() {
   Serial.begin(115200);
   const esp_reset_reason_t why = esp_reset_reason();
@@ -302,12 +348,12 @@ void setup() {
     }
     if (after_off) {
       Serial.println("probe: back from power-off, end of run");
-      announce(END_ID);
-      deep_sleep_now(0, 0, 0, false);   // no wake source: stays asleep
+      end_of_run();
     }
     st_step = 0;
     st_rep = 0;
     Serial.printf("probe %s: new run, %d steps\n", PROBE_VERSION, N_STEPS);
+    Serial.printf("RTC control/status 2 was 0x%02x, now cleared\n", rtc_release_int());
     delay(3000);   // let the supply and the PPK2 settle before the first step
   }
 
@@ -423,9 +469,8 @@ void setup() {
       }
     }
   }
-  announce(END_ID);
   Serial.println("probe: end of run");
-  deep_sleep_now(0, 0, 0, false);
+  end_of_run();
 }
 
 void loop() {}

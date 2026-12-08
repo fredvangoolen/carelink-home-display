@@ -28,6 +28,8 @@ honest. The steps themselves are in [TESTPLAN.md](TESTPLAN.md).
 
 ## Wiring
 
+![The PPK2's VOUT and GND to the Core Ink's BAT and GND, its logic VCC and GND to 3V3 and GND, D0 to G25 and D1 to G26](img/coreink-ppk2-setup.svg)
+
 ```
 PPK2                         Core Ink bus (Proto Base header)
 -----                        --------------------------------
@@ -100,8 +102,13 @@ Then unplug the Core Ink's USB and run, from the repository root (with the
 venv's `python3`, `test/power/host/.venv/bin/python3`, or the venv activated):
 
 ```bash
-python3 test/power/host/ppk2_capture.py --voltage 3700 --note "board #3, 21 C, desk spot B"
+python3 test/power/host/ppk2_capture.py --voltage 3700 --repeat 3 --note "board #3, 21 C, desk spot B"
 ```
 
-A run takes about ten minutes; the report is printed and saved in
-`test/power/results/<date>-<time>-<mV>mV/`.
+The supply alone does not start a Core Ink: when the script asks, **press the
+board's power button** once. It waits for that as long as it takes, reminding
+every ten minutes. The probe then runs (about five minutes), switches itself
+off for 20 s and starts the next run on its RTC alarm, so one press covers the
+whole series. Each run's report is printed and saved in
+`test/power/results/<date>-<time>-<mV>mV/`; the script cuts the supply after
+the last run.

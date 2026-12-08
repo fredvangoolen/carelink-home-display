@@ -18,8 +18,12 @@ Quick start, once the bench is wired (SETUP.md):
 ```bash
 arduino-cli compile --fqbn esp32:esp32:m5stack_coreink:PartitionScheme=huge_app \
   --upload -p /dev/ttyACM0 test/power/coreink-power-probe     # then unplug USB
-python3 test/power/host/ppk2_capture.py --voltage 3700 --note "board, temperature, spot"
+python3 test/power/host/ppk2_capture.py --voltage 3700 --repeat 3 --note "board, temperature, spot"
+# then press the Core Ink's power button once; the three runs follow by themselves
 ```
+
+What was measured, written up for any Core Ink developer:
+[coreink-power.md](coreink-power.md).
 
 The probe measures primitives in isolation; it is not the product. What it
 finds is checked against the real firmware in phase 2 (TESTPLAN.md, section 8).

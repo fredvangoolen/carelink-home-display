@@ -1,0 +1,12 @@
+{
+ "started": "2026-12-08T21:34:40",
+ "voltage_mV": 3700,
+ "complete": true,
+ "git": "30f124f-dirty",
+ "port": "/dev/ttyACM0",
+ "python": "3.15.2",
+ "rate_hz": 100000,
+ "note": "probe v3 (RTC INT cleared at run start), series of 3, one button press",
+ "samples": 28224800,
+ "marker_glitches": 251
+}

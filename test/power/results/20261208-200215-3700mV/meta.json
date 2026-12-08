@@ -1,0 +1,12 @@
+{
+ "started": "2026-12-08T20:02:15",
+ "voltage_mV": 3700,
+ "complete": true,
+ "git": "30f124f-dirty",
+ "port": "/dev/ttyACM0",
+ "python": "3.15.2",
+ "rate_hz": 100000,
+ "note": "probe v2, series of 3, one button press; deglitch + start fixes",
+ "samples": 28228900,
+ "marker_glitches": 0
+}

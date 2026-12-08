@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 740" width="1000" height="740" font-family="Helvetica, Arial, sans-serif">
+  <title>Measuring an M5Stack Core Ink with a Nordic PPK2</title>
+  <desc>The PPK2 supplies the Core Ink's BAT pin and measures the current; its logic inputs D0 and D1 read two marker pins, G25 and G26. A PC drives the PPK2 over USB. The Core Ink's own USB stays unplugged and its battery disconnected.</desc>
+
+  <rect width="1000" height="740" fill="#ffffff"/>
+
+  <!-- ============================== PC ============================== -->
+  <g>
+    <rect x="80" y="500" width="150" height="96" rx="6" fill="#3d3d3d"/>
+    <rect x="88" y="508" width="134" height="80" rx="2" fill="#dce9f5"/>
+    <polyline points="96,570 120,560 140,566 160,540 180,552 200,530 214,534" fill="none" stroke="#2a9d38" stroke-width="2"/>
+    <text x="96" y="526" font-size="10" fill="#334">ppk2_capture.py</text>
+    <polygon points="64,596 246,596 262,616 48,616" fill="#9a9a9a"/>
+    <rect x="125" y="600" width="60" height="5" rx="2" fill="#7d7d7d"/>
+    <text x="155" y="638" font-size="13" fill="#333" text-anchor="middle">PC (Linux)</text>
+  </g>
+
+  <!-- USB cable PC -> PPK2 data port -->
+  <path d="M155,500 C155,450 22,440 22,330 C22,230 22,190 44,190" fill="none" stroke="#8a8a8a" stroke-width="6" stroke-linecap="round"/>
+  <rect x="34" y="184" width="14" height="12" rx="2" fill="#5a5a5a"/>
+
+  <!-- ============================== PPK2 ============================== -->
+  <g>
+    <text x="240" y="92" font-size="15" font-weight="bold" fill="#222" text-anchor="middle">Nordic PPK2</text>
+    <rect x="60" y="110" width="360" height="320" rx="12" fill="#1f3f73" stroke="#122849" stroke-width="2"/>
+    <!-- mounting holes -->
+    <g fill="#ffffff" stroke="#c9a227" stroke-width="2">
+      <circle cx="78" cy="128" r="6"/><circle cx="402" cy="128" r="6"/>
+      <circle cx="78" cy="412" r="6"/><circle cx="402" cy="412" r="6"/>
+    </g>
+    <!-- USB ports on the left edge -->
+    <rect x="48" y="178" width="22" height="24" rx="3" fill="#c4c4c4" stroke="#8a8a8a"/>
+    <rect x="48" y="248" width="22" height="24" rx="3" fill="#c4c4c4" stroke="#8a8a8a"/>
+    <text x="78" y="194" font-size="10" fill="#ffffff">USB DATA/POWER</text>
+    <text x="78" y="264" font-size="10" fill="#cfd8e8">USB POWER (unused)</text>
+    <!-- power switch -->
+    <rect x="110" y="128" width="34" height="14" rx="2" fill="#e6e6e6" stroke="#888"/>
+    <rect x="113" y="130" width="12" height="10" rx="1" fill="#444"/>
+    <text x="150" y="139" font-size="9" fill="#ffffff">POWER</text>
+    <!-- chips and parts -->
+    <rect x="180" y="220" width="72" height="72" rx="4" fill="#151515"/>
+    <circle cx="190" cy="230" r="2.5" fill="#555"/>
+    <rect x="280" y="236" width="40" height="28" rx="2" fill="#151515"/>
+    <rect x="200" y="320" width="30" height="20" rx="2" fill="#151515"/>
+    <rect x="250" y="320" width="50" height="34" rx="3" fill="#b9b9b9" stroke="#888"/>
+    <rect x="120" y="330" width="44" height="44" rx="3" fill="#2b2b2b"/>
+    <g fill="#c9a227">
+      <rect x="270" y="150" width="8" height="4"/><rect x="284" y="150" width="8" height="4"/>
+      <rect x="298" y="150" width="8" height="4"/><rect x="170" y="180" width="4" height="8"/>
+      <rect x="180" y="180" width="4" height="8"/><rect x="330" y="300" width="8" height="4"/>
+    </g>
+    <circle cx="330" cy="140" r="4" fill="#3ddc63"/><circle cx="345" cy="140" r="4" fill="#e04848"/>
+    <text x="96" y="420" font-size="10" fill="#cfd8e8">source meter mode: the PPK2 is the battery</text>
+
+    <!-- DUT header: GND, VIN, VOUT, GND -->
+    <text x="400" y="146" font-size="10" fill="#ffffff" text-anchor="middle">DUT</text>
+    <rect x="391" y="149" width="18" height="70" rx="2" fill="#111"/>
+    <g fill="#c9a227">
+      <circle cx="400" cy="156" r="4"/><circle cx="400" cy="174" r="4"/>
+      <circle cx="400" cy="192" r="4"/><circle cx="400" cy="210" r="4"/>
+    </g>
+    <text x="385" y="159" font-size="10" fill="#9fb0cc" text-anchor="end">GND</text>
+    <text x="385" y="177" font-size="10" fill="#9fb0cc" text-anchor="end">VIN</text>
+    <text x="385" y="195" font-size="10" fill="#ffffff" text-anchor="end">VOUT</text>
+    <text x="385" y="213" font-size="10" fill="#ffffff" text-anchor="end">GND</text>
+
+    <!-- logic port -->
+    <text x="400" y="244" font-size="10" fill="#ffffff" text-anchor="middle">LOGIC</text>
+    <rect x="391" y="250" width="18" height="154" rx="2" fill="#111"/>
+    <g fill="#c9a227">
+      <circle cx="400" cy="258" r="4"/><circle cx="400" cy="273" r="4"/><circle cx="400" cy="288" r="4"/>
+      <circle cx="400" cy="303" r="4"/><circle cx="400" cy="318" r="4"/><circle cx="400" cy="333" r="4"/>
+      <circle cx="400" cy="348" r="4"/><circle cx="400" cy="363" r="4"/><circle cx="400" cy="378" r="4"/>
+      <circle cx="400" cy="393" r="4"/>
+    </g>
+    <g font-size="9" fill="#ffffff" text-anchor="end">
+      <text x="385" y="261">VCC</text><text x="385" y="276">GND</text><text x="385" y="291">D0</text>
+      <text x="385" y="306">D1</text>
+    </g>
+    <g font-size="9" fill="#9fb0cc" text-anchor="end">
+      <text x="385" y="321">D2</text><text x="385" y="336">D3</text><text x="385" y="351">D4</text>
+      <text x="385" y="366">D5</text><text x="385" y="381">D6</text><text x="385" y="396">D7</text>
+    </g>
+  </g>
+
+  <!-- ============================== Core Ink ============================== -->
+  <g>
+    <text x="765" y="44" font-size="15" font-weight="bold" fill="#222" text-anchor="middle">M5Stack Core Ink (front)</text>
+    <rect x="650" y="60" width="230" height="220" rx="20" fill="#ecebe7" stroke="#8f8e89" stroke-width="2"/>
+    <!-- e-paper -->
+    <rect x="672" y="80" width="158" height="158" rx="4" fill="#2f2f2f"/>
+    <rect x="678" y="86" width="146" height="146" fill="#efeee6"/>
+    <text x="751" y="150" font-size="46" font-weight="bold" fill="#1a1a1a" text-anchor="middle">42</text>
+    <polyline points="690,210 706,204 722,208 738,196 754,200 770,190 786,194 802,186 812,188" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+    <!-- side switch -->
+    <rect x="877" y="96" width="12" height="44" rx="5" fill="#5b5b5b" stroke="#333"/>
+    <line x1="879" y1="118" x2="887" y2="118" stroke="#aaa" stroke-width="2"/>
+    <text x="895" y="114" font-size="10" fill="#444">side switch</text>
+    <text x="895" y="126" font-size="10" fill="#444">G37/38/39</text>
+    <!-- power button -->
+    <rect x="877" y="176" width="9" height="24" rx="3" fill="#d24a3c" stroke="#8b2a20"/>
+    <text x="895" y="186" font-size="10" fill="#444">power</text>
+    <text x="895" y="198" font-size="10" fill="#444">button</text>
+    <text x="765" y="258" font-size="10" fill="#6a6a6a" text-anchor="middle">internal battery disconnected</text>
+    <!-- USB-C, unplugged -->
+    <rect x="740" y="276" width="34" height="9" rx="4" fill="#7a7a7a"/>
+    <path d="M757,318 L757,298" stroke="#8a8a8a" stroke-width="6" stroke-linecap="round"/>
+    <rect x="749" y="292" width="16" height="10" rx="2" fill="#5a5a5a"/>
+    <g stroke="#d62828" stroke-width="3" stroke-linecap="round">
+      <line x1="745" y1="286" x2="769" y2="306"/><line x1="769" y1="286" x2="745" y2="306"/>
+    </g>
+    <text x="778" y="298" font-size="10" fill="#d62828">USB unplugged</text>
+    <text x="778" y="310" font-size="10" fill="#d62828">while measuring</text>
+
+    <!-- bottom header, unfolded: 2 x 8, even pins in the far row, odd pins in the near row -->
+    <line x1="660" y1="280" x2="615" y2="340" stroke="#999" stroke-dasharray="4 4"/>
+    <line x1="870" y1="280" x2="945" y2="340" stroke="#999" stroke-dasharray="4 4"/>
+    <rect x="615" y="340" width="330" height="92" rx="5" fill="#262626"/>
+    <g fill="#c9a227">
+      <circle cx="640" cy="372" r="5"/><circle cx="640" cy="404" r="5"/>
+      <circle cx="680" cy="372" r="5"/><circle cx="680" cy="404" r="5"/>
+      <circle cx="720" cy="372" r="5"/><circle cx="720" cy="404" r="5"/>
+      <circle cx="760" cy="372" r="5"/><circle cx="760" cy="404" r="5"/>
+      <circle cx="800" cy="372" r="5"/><circle cx="800" cy="404" r="5"/>
+      <circle cx="840" cy="372" r="5"/><circle cx="840" cy="404" r="5"/>
+      <circle cx="880" cy="372" r="5"/><circle cx="880" cy="404" r="5"/>
+      <circle cx="920" cy="372" r="5"/><circle cx="920" cy="404" r="5"/>
+    </g>
+    <g font-size="8" fill="#bbbbbb" text-anchor="middle">
+      <text x="640" y="360">2</text><text x="628" y="425">1</text>
+      <text x="680" y="360">4</text><text x="680" y="425">3</text>
+      <text x="720" y="360">6</text><text x="720" y="425">5</text>
+      <text x="760" y="360">8</text><text x="760" y="425">7</text>
+      <text x="800" y="360">10</text><text x="800" y="425">9</text>
+      <text x="840" y="360">12</text><text x="840" y="425">11</text>
+      <text x="880" y="360">14</text><text x="880" y="425">13</text>
+      <text x="920" y="360">16</text><text x="920" y="425">15</text>
+    </g>
+    <g font-size="11" font-weight="bold" text-anchor="middle">
+      <text x="640" y="335" fill="#d62828">BAT</text>
+      <text x="720" y="335" fill="#e07000">3V3</text>
+      <text x="880" y="335" fill="#1d6fd6">G26</text>
+      <text x="920" y="335" fill="#2a9d38">G25</text>
+      <text x="607" y="408" fill="#222" text-anchor="end">GND</text>
+    </g>
+    <text x="952" y="374" font-size="10" fill="#666">bottom</text>
+    <text x="952" y="386" font-size="10" fill="#666">header</text>
+    <text x="952" y="398" font-size="10" fill="#666">2 × 8</text>
+  </g>
+
+  <!-- ============================== leads ============================== -->
+  <!-- white halo under each lead, so crossings read as one lead over another -->
+  <g fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M426,192 C500,192 520,446 580,446 L608,446 Q620,446 620,434 L620,384 Q620,372 632,372 L634,372"/>
+    <path d="M426,210 C500,210 520,458 580,458 L628,458 Q640,458 640,446 L640,411"/>
+    <path d="M426,273 C500,273 520,470 580,470 L648,470 Q660,470 660,458 L660,452 Q660,440 648,440 L640,440"/>
+    <path d="M426,258 C500,258 520,482 580,482 L688,482 Q700,482 700,470 L700,384 Q700,372 712,372 L714,372"/>
+    <path d="M426,303 C500,303 520,494 580,494 L848,494 Q860,494 860,482 L860,384 Q860,372 872,372 L874,372"/>
+    <path d="M426,288 C500,288 520,506 580,506 L888,506 Q900,506 900,494 L900,384 Q900,372 912,372 L914,372"/>
+  </g>
+  <g fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M426,192 C500,192 520,446 580,446 L608,446 Q620,446 620,434 L620,384 Q620,372 632,372 L634,372" stroke="#d62828"/>
+    <path d="M426,210 C500,210 520,458 580,458 L628,458 Q640,458 640,446 L640,411" stroke="#222222"/>
+    <path d="M426,273 C500,273 520,470 580,470 L648,470 Q660,470 660,458 L660,452 Q660,440 648,440 L640,440" stroke="#6b6b6b"/>
+    <path d="M426,258 C500,258 520,482 580,482 L688,482 Q700,482 700,470 L700,384 Q700,372 712,372 L714,372" stroke="#f08000"/>
+    <path d="M426,303 C500,303 520,494 580,494 L848,494 Q860,494 860,482 L860,384 Q860,372 872,372 L874,372" stroke="#1d6fd6"/>
+    <path d="M426,288 C500,288 520,506 580,506 L888,506 Q900,506 900,494 L900,384 Q900,372 912,372 L914,372" stroke="#2a9d38"/>
+  </g>
+  <circle cx="640" cy="440" r="4" fill="#222222"/>
+  <!-- plugs at both ends -->
+  <g fill="#1a1a1a">
+    <rect x="410" y="186" width="16" height="12" rx="2"/><rect x="410" y="204" width="16" height="12" rx="2"/>
+    <rect x="410" y="252" width="16" height="12" rx="2"/><rect x="410" y="267" width="16" height="12" rx="2"/>
+    <rect x="410" y="282" width="16" height="12" rx="2"/><rect x="410" y="297" width="16" height="12" rx="2"/>
+    <rect x="634" y="397" width="12" height="14" rx="2"/>
+    <rect x="634" y="365" width="12" height="14" rx="2"/>
+    <rect x="714" y="365" width="12" height="14" rx="2"/>
+    <rect x="874" y="365" width="12" height="14" rx="2"/>
+    <rect x="914" y="365" width="12" height="14" rx="2"/>
+  </g>
+
+  <!-- ============================== legend ============================== -->
+  <g font-size="12" fill="#222">
+    <rect x="540" y="540" width="445" height="192" rx="8" fill="#f6f6f4" stroke="#d6d6d2"/>
+    <line x1="556" y1="564" x2="586" y2="564" stroke="#d62828" stroke-width="4.5"/>
+    <text x="596" y="568">VOUT → BAT (pin 2): the supply, 3.0-4.4 V</text>
+    <line x1="556" y1="584" x2="586" y2="584" stroke="#222222" stroke-width="4.5"/>
+    <text x="596" y="588">GND → GND (pin 1)</text>
+    <line x1="556" y1="604" x2="586" y2="604" stroke="#f08000" stroke-width="4.5"/>
+    <text x="596" y="608">logic VCC → 3V3 (pin 6): reference for D0/D1</text>
+    <line x1="556" y1="624" x2="586" y2="624" stroke="#6b6b6b" stroke-width="4.5"/>
+    <text x="596" y="628">logic GND → GND (pin 1), joined to the supply GND</text>
+    <line x1="556" y1="644" x2="586" y2="644" stroke="#2a9d38" stroke-width="4.5"/>
+    <text x="596" y="648">D0 → G25 (pin 16): high while a step is measured</text>
+    <line x1="556" y1="664" x2="586" y2="664" stroke="#1d6fd6" stroke-width="4.5"/>
+    <text x="596" y="668">D1 → G26 (pin 14): step number as pulses</text>
+    <text x="556" y="690" font-size="10" fill="#666">Unconnected: the PPK2's VIN and top GND, and D2-D7. Pin numbers per</text>
+    <text x="556" y="703" font-size="10" fill="#666">M5Stack's CoreInk-Bus table. Core Ink pin order and sizes are</text>
+    <text x="556" y="716" font-size="10" fill="#666">approximate: check the silkscreen on your boards.</text>
+  </g>
+</svg>

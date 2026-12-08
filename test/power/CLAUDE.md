@@ -17,6 +17,10 @@ README.md, SETUP.md and TESTPLAN.md first.
 
 - **Never measure with USB on the Core Ink**: it powers the board and every
   number is wrong. Flash, ask the user to unplug, then capture.
+- **A series needs one press of the power button**: the supply alone does not
+  start a Core Ink. The script waits for it without a limit (the user is not
+  always at the bench); the probe restarts itself between runs (board off
+  20 s, RTC alarm), so do not cut DUT power between runs of a series.
 - **The marker protocol is a contract**: step ids, END_ID (30), pulse timing
   and the meaning of MARK_SEG are defined in the probe and mirrored in
   `STEPS` in `ppk2_capture.py`. Change both or neither, and say so in the
@@ -49,6 +53,22 @@ README.md, SETUP.md and TESTPLAN.md first.
   "board did not switch off" never prints there; the trace is the proof.
 - A board that never ran the real firmware has no `minimed` namespace: set
   it up first (SETUP.md, "The board"), or the WiFi and HTTP steps are skipped.
+
+## Learned in the second session (2026-12-08)
+
+- How a run starts changes steps 1-11 (everything before `M5.begin()`): after
+  an RTC start the BM8563's `INT` stays low against two 10 k pull-ups, +0.64 mA
+  (schematic: R38 to SYS_BAT, R37 via D12 to MCU_VDD). Probe v3 clears it at
+  the start of every run; runs from probe v2 carry it when RTC-started.
+- The PPK2's logic inputs drop out for a few samples, in bursts, on some runs.
+  The script ignores marker levels under 0.2 ms (`GLITCH`) and records the
+  count as `marker_glitches` in `meta.json`. Do not shorten the probe's
+  1 ms pulses towards that limit.
+- The edge of the previous run's board switching off (D0 and D1 rising
+  together) is not a step id; the capture skips it and the analysis resets
+  the count at power-on.
+- `coreink-power.md` is the stand-alone write-up (no project names in it);
+  rebuild `coreink-power.pdf` with `host/md2pdf.py` after changing it.
 
 ## Where results go next
 

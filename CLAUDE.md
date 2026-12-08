@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
 
@@ -199,3 +199,24 @@ which is also the house DNS server).
 
 No test suite, linter or build step beyond the Arduino compile. See
 docs/testing.md for what counts as verified and what is still untested.
+What can be checked off the board and off the Pi:
+
+```bash
+python -m py_compile proxy/*.py appliance/renew_login.py appliance/setup-ap/setup_ap_server.py desktop/*.py
+python3 desktop/gen_faults.py --check      # fault tables in step with faults.cpp
+node --check proxy/display/display.js
+for s in appliance/*.sh appliance/*/*.sh; do bash -n "$s"; done
+python3 desktop/minimed_desktop.py --check --file case.json   # one nohistory case, by the shared rules
+```
+
+A change to the `nohistory` rules is tested by running the same edited
+answers through the desktop (`--check`) and the page, and comparing.
+
+## Releases
+
+`.github/workflows/firmware.yml` builds the firmware on every push to
+`firmware/` with pinned versions (ESP32 core, M5GFX, M5Unified,
+ArduinoJson): the ones it was measured on, so change them deliberately. A tag
+`v<VERSION_STR>` (from `firmware/minimed-coreink/screens.h`; the build fails
+on a mismatch) makes a GitHub release and updates the browser flasher
+(`docs/flasher/`).
