@@ -394,91 +394,73 @@ measurements: see the PPK2 plan below.
 Of a cycle, the panel takes ~2.3 s of e-paper waveform, WiFi association 1.2 s, and the application logic about
 0.1 s. The cycle was 2.0–2.3 s before the per-wake clear became necessary.
 
-**Two things were never measured** and would show where battery life goes:
+Battery life was never timed against the poll interval; the current is now
+measured (next section), and the arithmetic there answers the 600 s
+question: roughly 5 days at 300 s, about 7 at 600 s.
 
-- current, rather than time — everything here is timing, never milliamps
-- battery life at a 600 s poll instead of 300 s. If it roughly doubles, awake
-  time dominates and is worth attacking; if it barely moves, deep sleep
-  dominates and no amount of awake-time work will help
+### Energy: measured on a spare board (2026-12-08)
 
-If awake time does dominate, the lever is clearing the panel every *fourth*
-wake instead of every wake (~4.28 s → ~2.9 s). M5's own factory firmware
-clears once per ten updates, so once per wake is likely conservative — though
-its device never sleeps, so its panel controller keeps state ours loses.
+Measured with a Nordic PPK2 powering a spare Core Ink at 3.7 V through
+`BAT`, internal battery disconnected, running a probe firmware that steps
+through one thing at a time (`test/power/`; eight runs). The full write-up,
+with the board's power path from its schematic, is
+`test/power/coreink-power.md`. **This firmware itself has not been
+measured yet**: the per-wake figures below are the probe's, added up.
 
-### Energy: where it probably goes, and what could be done (not yet investigated)
+| | |
+|---|---|
+| deep sleep, the board's floor | **1.37 mA** (half of it the board's feedback and divider resistors) |
+| light sleep | 2.9 mA |
+| CPU waiting, 240 / 80 MHz | 40 / 31 mA |
+| `M5.begin()` with the panel clear | **303 mC**, 7.1 s |
+| quality refresh, first after `M5.begin()` | **184 mC**, 4.3 s |
+| fast refresh, first / next | 28 / 11 mC |
+| WiFi join, cached channel and BSSID | 70-75 mC (peaks 265-340 mA) |
+| GET of 3.8 kB / 0.7 kB | 13-16 / 6-8 mC |
+| connected, modem sleep / no power save | 50 / 130 mA |
+| ULP every 20 ms instead of 100 ms | +5 µA |
+| board switched off (`timerSleep()`) | ~1 µA; the switch-off itself 92 mC, 2.2 s |
 
-An analysis from 2026-11-29, for later; nothing below has been measured or
-changed. It starts from the timings above and the handout's 4-5 days on
-battery.
+**One wake of this firmware, estimated**: wake 1.4 + `M5.begin()` and clear
+303 + main screen in quality mode 184 + join 71 + `nohistory` and
+`trend12h` ~20 = **~580 mC**. At 288 wakes a day that is 46 mAh, plus
+33 mAh of floor (1.37 mA around the clock): **~79 mAh a day, about 5 days
+on 390 mAh**, in line with the 4-5 days seen. The clear and the quality
+redraw are 84 % of a wake and about half the battery; the floor is 40 %.
 
-**One cycle**: boot and power latch ~0.2 s, panel clear and redraw ~2.3 s,
-WiFi join (cached channel and BSSID) ~1.2 s, `nohistory` + `trend12h` 0.1-0.3 s;
-about 4.3 s every 300 s, 12-16 s when it scans or moves to plan B. Then deep
-sleep, watched by the timer, ext1 (down) and the ULP (up and press, every
-50 ms).
+One thing does not add up yet: the probe's `M5.begin()` with the clear
+takes 7.1 s, while this firmware's whole cycle was timed at 4.3 s (above).
+Until the firmware is measured (a `-DPOWER_MARKERS=1` build driving the
+probe's marker pins, phase 2 in `test/power/`), take the split as
+indicative and the daily total as the check.
 
-**Rough budget, assumed currents**: 4.3 s awake at perhaps 60-100 mA is
-20-35 mAh a day. The battery is about 390 mAh; 4-5 days means 80-95 mAh a
-day. The gap, 50-70 mAh a day, is a steady 2-3 mA, far more than the ESP32's
-deep sleep (microamps) or the ULP at 50 ms (a few microamps at most). If that
-holds, the board itself in deep sleep (power latch, regulators, panel, RTC)
-uses most of the battery, and shaving awake time changes little. That is the
-600 s question above.
+Not an issue here, but worth knowing: an RTC alarm that has fired holds the
+BM8563's `INT` low against two pull-ups, +0.64 mA, until cleared.
+`M5.begin()` clears it by default (`disable_rtc_irq`), and this firmware
+sets no RTC alarm. A design that does (option 5) must clear it.
 
-| # | Change | Gain | Trade-off |
+| # | Change | Gain, measured or estimated | Trade-off |
 |---|---|---|---|
-| 1 | Measure first: an INA219 in the battery lead, or a 600 s test build for a day | decides which of the rest are worth doing | an evening; no risk |
-| 2 | No panel clear on every wake: draw over the last image, a full clear every N cycles | 2.3 s -> ~1 s, about -30 % awake time; a wake that hangs then leaves the last reading instead of a blank panel | ghosting (every 12th ghosted badly in the MicroPython build); a single wake without the clear already ghosted very visibly (2026-12-02, above), so probably not viable |
-| 3 | CPU at 80 MHz instead of 240 (`setCpuFrequencyMhz`) | tens of mA less over the whole wake | drawing and parsing take milliseconds longer; WiFi needs at least 80 MHz |
-| 4 | Light sleep with GPIO wake during the 15 s switch session, instead of the busy loop | the session costs ~0.5 mAh per use now, then almost nothing | only matters with frequent use; more complex wake handling |
-| 5 | Switch the board off between polls and let the BM8563's alarm switch it on again | the big lever if sleep current dominates: mA to microamps, perhaps 2-3x battery life | the side switch can no longer wake an off board (only the power button can), undoing 0.12's press wake; every wake a cold boot, so the RTC snapshot, counters and alarm list must go to flash each cycle (wear); the watchdog and brownout paths need rethinking |
-| 6 | Static IP instead of DHCP | perhaps 0.2-0.5 s of WiFi | breaks on another network and on plan B; has to be configured |
-| 7 | ULP at 80-100 ms | microamps | short taps missed more easily |
-| 8 | Poll every 600 s | halves the awake energy | readings up to 10 min old for a 5-minute CGM: not recommended |
-| 9 | Lower WiFi transmit power | a little less while sending | worse at weak spots (-88 dBm at the debug desk): not recommended |
+| 1 | Measure the firmware itself (`POWER_MARKERS` build) | settles the split above | a test build; never left on a board |
+| 2 | No panel clear on every wake | up to ~300 mC a wake, ~24 mAh a day, the largest single item | ghosted very visibly without it (2026-12-02, above), so probably not viable |
+| 3 | Light sleep while the panel refreshes, woken by its busy line | the ESP32 waits at ~40 mA through clear and redraw; at 2.9 mA most of ~490 mC a wake goes | M5GFX waits busy; needs its own wait. Not measured |
+| 4 | CPU at 80 MHz | 9 mA less while waiting: 25-100 mC a wake, 2-8 mAh a day | drawing and parsing slightly slower; WiFi still works at 80 |
+| 5 | Switch the board off between polls, BM8563 alarm to restart | the 33 mAh floor drops to almost nothing, minus 92 mC a wake for `timerSleep()` (7 mAh a day, less with a shorter switch-off) and a cold boot, not yet measured; perhaps 30 % more battery life | the side switch can no longer wake an off board (only the power button can), undoing 0.12's press wake; every wake a cold boot, so the snapshot, counters and alarm list go to flash each cycle (wear); the watchdog and brownout paths need rethinking |
+| 6 | Light sleep in the 15 s switch session instead of the busy loop | ~40 mA -> 2.9 mA while it waits, ~0.15 mAh per use | matters only with frequent use |
+| 7 | Static IP instead of DHCP | perhaps 0.2-0.5 s of WiFi | breaks on another network and on plan B |
+| 8 | Poll every 600 s | ~79 -> ~56 mAh a day | readings up to 10 min old for a 5-minute CGM: not recommended |
+| - | ULP period, ext1 vs ULP | within a few µA either way | leave the ULP at 50 ms |
+| - | Lower WiFi transmit power | a little while sending | worse at weak spots: not recommended |
 
 Already right: the radio goes off before drawing, the channel, BSSID and
-proxy address are cached, there is no awake window after a poll, and every
-wake source is hardware or the ULP, never the main CPU polling.
+proxy address are cached, modem sleep stays on (the Arduino default), there
+is no awake window after a poll, and every wake source is hardware or the
+ULP.
 
-**Order if this is picked up**: measure (1); 80 MHz (3), low risk; the panel
-clear (2) if awake time turns out to matter; board power-off (5) only if
-sleep current dominates, and only as a deliberate choice, since it costs the
-press wake. Leave the ULP period and the 300 s poll alone.
-
-**Measurement plan with a Nordic PPK2** (Power Profiler Kit II), for when
-one is at hand; nothing of it is built yet.
-
-- **Wiring, source mode (preferred).** The CoreInk's internal battery
-  disconnected; the PPK2 powers the board at 3.7-4.0 V through `BAT` (pin 2)
-  and `GND` (pin 1) of the CoreInk bus, reachable on the Proto Base header,
-  and measures at the same time. No battery involved, no charging, and the
-  voltage can be set, a nearly empty one included (the *Please charge*
-  path). The alternative, ampere-meter mode in series with the real
-  battery, also needs the battery lead broken.
-- **No USB while measuring.** A cable on the CoreInk powers the board and
-  makes the reading worthless: flash, unplug, measure. That step stays
-  manual unless a switchable USB hub is added.
-- **Phase markers.** A test build toggles a free pin (G25 or G26, on the
-  Proto Base header) at each phase - WiFi on, fetch, drawing, sleep - into
-  the PPK2's logic inputs, which it records beside the current. Each slice
-  of the trace gets a label without a serial cable.
-- **Automation.** The PPK2 is scriptable over USB from the desktop with the
-  open-source Python package `ppk2-api` (to be checked against the device
-  first; Nordic's own Power Profiler app is a GUI). A script measures
-  unattended for hours, reduces the 100 kHz samples as it goes, and reports:
-  sleep current between wakes; charge per poll cycle, split by phase; the
-  cost of a switch session and of a press wake; a projected battery life for
-  390 mAh.
-- **What to compare**, an hour or two each: the release build; 80 MHz; the
-  panel cleared every 4th wake; the ULP at 50 and 100 ms. The sleep current
-  decides whether option 5 (board off between polls) is worth its cost.
-- An INA219 inside the Proto Base was considered: it fits (about 23 x 20 mm
-  in 56 x 40 mm), but it must sit in series with the cell, which also means
-  the internal battery disconnected and a cell in the base, and it needs a
-  separate logger, since the CoreInk cannot sample it while asleep. With the
-  standard 0.1 ohm shunt it resolves ~0.1 mA. The PPK2 is the simpler route.
+**Order if this is picked up**: measure the firmware (1); 80 MHz (4), low
+risk; light sleep during the refresh (3), the largest gain that keeps the
+clear; switching off (5) only as a deliberate choice, since it costs the
+press wake.
 
 **Battery voltage logging** (`-DBATTERY_LOG=1`, a test build). Every poll
 carries the battery voltage at rest (before the radio starts) and with WiFi
