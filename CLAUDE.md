@@ -11,6 +11,7 @@ people who care for a Type-1 diabetes patient. Three programs, one project:
 |---|---|---|---|
 | `firmware/minimed-coreink/` | the display: wakes every ~5 minutes, polls the proxy, redraws, deep-sleeps | M5Stack Core Ink (ESP32-PICO-D4, 1.54" e-paper, buzzer) | GPL-3.0 |
 | `firmware/tools/nvs-slot-edit/` | one-shot sketch to change a WiFi slot in NVS | same board | GPL-3.0 |
+| `firmware/tools/ws154-bringup/` | hardware checks before the port to a second board (docs/port-waveshare-s3-154.md) | Waveshare ESP32-S3-Touch-ePaper-1.54 | GPL-3.0 |
 | `desktop/` | the display's main screen in a window, for a caregiver's computer and for debugging; stdlib Python + Tk | Windows, macOS, Linux | GPL-3.0 |
 | `proxy/` | holds the CareLink login, polls CareLink Cloud, re-serves the data on port 8081 | Raspberry Pi | AGPL-3.0 |
 | `appliance/` | `provision.sh` and friends: turns a stock Pi into the proxy, with browser token renewal and the travel hotspots | Raspberry Pi | AGPL-3.0 |
