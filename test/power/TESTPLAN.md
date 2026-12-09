@@ -129,5 +129,23 @@ README would add.
 - **Optimisation variants**, one at a time against that baseline: 80 MHz;
   panel clear every N wakes; ULP period; light sleep in switch sessions;
   board off between polls.
-- **The low-battery path**: the up-front voltage check and *Please charge*,
-  tested by lowering the PPK2's voltage during a run.
+- **The low-battery path** (T-LB): the firmware built with
+  `-DLOW_BATT_MV=3300` (docs/testing.md) on the spare board, set up with
+  the lab's WiFi and a proxy, the PPK2 as the battery. Procedure:
+  1. Source at 3.7 V, power button: an ordinary poll every 5 minutes.
+  2. Lower to 3.35 V: polls go on (above the threshold).
+  3. Lower to 3.25 V: at the next wake *Please charge* is drawn without a
+     WiFi start (no ~290 mA peak in the trace), and the current falls to
+     about 1 uA (board off). Record the charge of that last wake.
+  4. Raise to 4.1 V: the board stays off (on a real battery only a charger,
+     or the power button, starts it). Press the power button: an ordinary
+     poll.
+  5. With the source just below the threshold, press the power button:
+     the message again, and off again, without a WiFi start.
+
+  Pass: no WiFi peak in any wake below the threshold, the message on the
+  panel (by eye), off-current about 1 uA, and normal polling above it.
+  `ppk2_capture.py` does not change the voltage within a run; use the nRF
+  Connect Power Profiler app, or a few lines of `ppk2-api`
+  (`set_source_voltage`) in a separate script. The threshold itself comes
+  from the run-down logs (`-DBATTERY_LOG=1`) and T-V.

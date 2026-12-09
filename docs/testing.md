@@ -17,6 +17,7 @@ command line; `LAYOUT_TEST` is a `#define` in the sketch.
 | `LAYOUT_TEST 1` | compose every screen once with synthetic data, including an alarm |
 | `-DBROWNOUT_TEST=1` | the reset of a flash (or the power button) counts as a brownout: *Please charge*, then a battery check every 10 s. On USB it resumes at the first check; add `-DLOW_POWER_RESUME_MV=4500` to see it stay |
 | `-DBATTERY_LOG=1` | every poll asks `nohistory?bat=<mV at rest>&batw=<mV with WiFi up>&v=<version>`, and the proxy logs one journal line per poll (`journalctl -u carelink2-proxy | grep battery`), for run-down tests. A proxy older than this logging answers 404 to that URL |
+| `-DLOW_BATT_MV=3300` | below that battery voltage (read after `M5.begin()`, as the battery log's *rest* value), a scheduled wake or a power-on draws *Please charge* without starting the radio and switches the board off by dropping the power latch (~1 µA instead of the 1.37 mA floor); a charger starts it again. On USB the board stays powered and waits as after a brownout. Can be combined with `-DBATTERY_LOG=1`. To test on the bench: a PPK2 as the battery, lowering the voltage across the threshold |
 | `-DWATCHDOG_TEST_S=20` | hang every scheduled poll after the WiFi join and let the watchdog cut it off after 20 s: walks the recovery path (redraw, 60 s, then 300 s; *Update failed - see Network* from the third) |
 
 Every test build shows its version with `-beta` (*Device & Network*: `V0.13-beta`, and in the battery log), so one left on a board is easy to spot.

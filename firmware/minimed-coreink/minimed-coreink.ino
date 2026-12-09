@@ -1547,6 +1547,29 @@ static int battery_mv_early() {
   return s[2];
 }
 
+#ifdef LOW_BATT_MV
+// Test build (-DLOW_BATT_MV=3300, the threshold in mV): Please charge BEFORE
+// the battery gives out, not after a brownout that a draining cell may never
+// produce (2026-12-05: a display went dark without the message). Measured on
+// the bench (test/power/, 2026-12-08): the message costs about 0.43 C
+// (0.12 mAh) at an 80 mA peak, against the WiFi start's 292 mA, so it still
+// gets drawn where a poll would no longer get through; and switched off the
+// board draws ~1 uA, against the 1.37 mA floor of waiting in deep sleep,
+// which would only drain an empty cell further. A charger switches the board
+// back on with an ordinary power-on; e-paper keeps the message meanwhile.
+//
+// Dropping the latch directly, not M5.Power.timerSleep(): that took 2.1 s
+// and 92 mC on the bench, and sets an RTC alarm that is not wanted here.
+// Returns only if the board stays powered, i.e. on USB.
+static void power_off_now() {
+  Serial.flush();
+  gpio_deep_sleep_hold_dis();
+  gpio_hold_dis(POWER_HOLD_PIN);
+  gpio_set_level(POWER_HOLD_PIN, 0);
+  delay(2000);   // on battery the rail is gone within ~150 ms
+}
+#endif
+
 // Timer only: no toggle wake, since a flick would wipe the message to redraw.
 static void low_power_sleep() {
   gpio_hold_en(POWER_HOLD_PIN);
@@ -2508,6 +2531,27 @@ void setup() {
   // Every path below ends on the main screen without a sub-view.
   rtc.view = 0;
   rtc.alarm_top = 0;
+
+#ifdef LOW_BATT_MV
+  // --- Low battery, before the radio (see power_off_now()). Read the same
+  // way, and at the same point after M5.begin(), as the BATTERY_LOG build's
+  // "rest" value, so the run-down logs translate straight into a threshold.
+  // Scheduled wakes and power-ons only: a flick at a low battery still
+  // works, and the next poll catches it.
+  {
+    const int mv = battery_mv();
+    if (mv > 0 && mv < LOW_BATT_MV) {
+      Serial.printf("low battery: %d mV, below %d: Please charge, then off\n", mv, LOW_BATT_MV);
+      compose(SCREEN_CHARGE, rtc.snap, cfg, true, rtc.session_start);
+      M5.Display.powerSaveOn();
+      power_off_now();
+      // Still running: on USB, which also charges. Wait for the voltage.
+      Serial.println("low battery: still powered (USB?), waiting for the battery to rise");
+      rtc.low_power = 1;
+      low_power_sleep();
+    }
+  }
+#endif
 
   // --- Brownout: the battery cannot carry the radio. Say so, and wait for
   // a charger instead of polling (see "low power").
