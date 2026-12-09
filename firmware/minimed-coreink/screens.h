@@ -19,7 +19,8 @@
 // the release workflow reads it from this file.
 #if BATTERY_LOG || BROWNOUT_TEST || PORTAL_AP_TEST || PORTAL_TEST || LAYOUT_TEST || \
     DEBUG_LAYOUT || DEBUG_ASCII || DEBUG_STALE_PROXY || defined(WATCHDOG_TEST_S) || \
-    defined(PLAN_A_RETRY_CYCLES) || defined(LOW_POWER_RESUME_MV) || defined(LOW_BATT_MV)
+    defined(PLAN_A_RETRY_CYCLES) || defined(LOW_POWER_RESUME_MV) || defined(LOW_BATT_MV) || \
+    POWER_MARKERS || LIGHT_SLEEP_REFRESH || defined(CPU_MHZ)
 #define VERSION_SHOWN VERSION_STR "-beta"
 #else
 #define VERSION_SHOWN VERSION_STR

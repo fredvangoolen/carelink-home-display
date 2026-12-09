@@ -6,7 +6,7 @@ done yet.
 
 ## Firmware test builds
 
-Five compile-time switches exist only for testing. Set them with
+Compile-time switches that exist only for testing. Set them with
 `--build-property "compiler.cpp.extra_flags=..."` on the `arduino-cli compile`
 command line; `LAYOUT_TEST` is a `#define` in the sketch.
 
@@ -18,6 +18,9 @@ command line; `LAYOUT_TEST` is a `#define` in the sketch.
 | `-DBROWNOUT_TEST=1` | the reset of a flash (or the power button) counts as a brownout: *Please charge*, then a battery check every 10 s. On USB it resumes at the first check; add `-DLOW_POWER_RESUME_MV=4500` to see it stay |
 | `-DBATTERY_LOG=1` | every poll asks `nohistory?bat=<mV at rest>&batw=<mV with WiFi up>&v=<version>`, and the proxy logs one journal line per poll (`journalctl -u carelink2-proxy | grep battery`), for run-down tests. A proxy older than this logging answers 404 to that URL |
 | `-DLOW_BATT_MV=3300` | below that battery voltage (read after `M5.begin()`, as the battery log's *rest* value), a scheduled wake or a power-on draws *Please charge* without starting the radio and switches the board off by dropping the power latch (~1 µA instead of the 1.37 mA floor); a charger starts it again. On USB the board stays powered and waits as after a brownout. Can be combined with `-DBATTERY_LOG=1`. To test on the bench: a PPK2 as the battery, lowering the voltage across the threshold |
+| `-DPOWER_MARKERS=1` | for the PPK2 bench (`test/power/`, TESTPLAN.md section 8): marks the firmware's phases on G25/G26 (ids 22-28: boot, `M5.begin()`, WiFi, fetch, draw, pre-sleep, sleep) with the probe's marker protocol; `ppk2_capture.py --firmware` reports per phase, per cycle and per day. The draw waits out the refresh before its marker ends; nothing else changes. Combine with the two below to measure them |
+| `-DCPU_MHZ=80` | the whole wake at 80 MHz instead of 240 (the probe: 31 instead of 40 mA while waiting) |
+| `-DLIGHT_SLEEP_REFRESH=1` | light sleep (~2.9 mA) instead of M5GFX's busy wait (~40 mA) while the panel refreshes, in `M5.begin()`'s clear and the scheduled draw, woken by the panel's busy line (or a 2 s timer). An idle hook, armed only with the radio off and outside toggle sessions; logs `light sleep: N times, M ms this wake`. Not tried on hardware yet: rehearse on USB with the serial log first |
 | `-DWATCHDOG_TEST_S=20` | hang every scheduled poll after the WiFi join and let the watchdog cut it off after 20 s: walks the recovery path (redraw, 60 s, then 300 s; *Update failed - see Network* from the third) |
 
 Every test build shows its version with `-beta` (*Device & Network*: `V0.13-beta`, and in the battery log), so one left on a board is easy to spot.

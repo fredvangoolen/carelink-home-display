@@ -35,6 +35,10 @@
 #include "soc/rtc_io_reg.h"
 #include "soc/rtc_cntl_reg.h"
 #include "esp32/ulp.h"
+#if LIGHT_SLEEP_REFRESH
+#include "esp_freertos_hooks.h"
+#include "driver/uart.h"
+#endif
 #include <lwip/netdb.h>
 #include "types.h"
 #include "screens.h"
@@ -70,8 +74,61 @@ static void assert_power_hold() {
   power_hold_us = esp_timer_get_time();
 }
 
+// ------------------------------------------------------- power markers
+//
+// -DPOWER_MARKERS=1, a test build for the bench (test/power/, TESTPLAN.md
+// section 8): marks the firmware's phases on G25 and G26 for a PPK2's logic
+// inputs, with the probe's protocol (the contract with
+// test/power/host/ppk2_capture.py; change both or neither): MARK_ID pulses
+// the phase id (1 ms high, 1 ms low), 5 ms later MARK_SEG rises and stays
+// high for the phase. The firmware's ids are 22-28, which the probe does
+// not use. The sleep segment is held high through deep sleep (pad hold)
+// and falls first thing on the next boot, as the probe's does.
+#if POWER_MARKERS
+static const gpio_num_t MARK_SEG = GPIO_NUM_25;   // PPK2 D0
+static const gpio_num_t MARK_ID  = GPIO_NUM_26;   // PPK2 D1
+enum : uint8_t {
+  PM_BOOT  = 22,   // first code to just before M5.begin()
+  PM_BEGIN = 23,   // M5.begin() with the panel clear
+  PM_WIFI  = 24,   // joining WiFi (both plans if it comes to that)
+  PM_FETCH = 25,   // nohistory, trend12h, plan B learning, radio off
+  PM_DRAW  = 26,   // the scheduled draw, to the end of the panel refresh
+  PM_PRE   = 27,   // arming the wake sources, panel power save
+  PM_SLEEP = 28,   // deep sleep and the next wake's ROM boot
+};
+static void pm_mark(uint8_t id) {
+  gpio_set_level(MARK_SEG, 0);
+  for (uint8_t i = 0; i < id; i++) {
+    gpio_set_level(MARK_ID, 1); esp_rom_delay_us(1000);
+    gpio_set_level(MARK_ID, 0); esp_rom_delay_us(1000);
+  }
+  esp_rom_delay_us(5000);
+  gpio_set_level(MARK_SEG, 1);
+}
+static void pm_end() { gpio_set_level(MARK_SEG, 0); }
+static void pm_pins() {
+  gpio_hold_dis(MARK_SEG);
+  gpio_hold_dis(MARK_ID);
+  gpio_config_t cfg = {};
+  cfg.pin_bit_mask = (1ULL << MARK_SEG) | (1ULL << MARK_ID);
+  cfg.mode = GPIO_MODE_OUTPUT;
+  gpio_config(&cfg);
+  gpio_set_level(MARK_SEG, 0);   // ends the sleep segment
+  gpio_set_level(MARK_ID, 0);
+}
+#define PM_MARK(id) pm_mark(id)
+#define PM_END() pm_end()
+#else
+#define PM_MARK(id) ((void)0)
+#define PM_END() ((void)0)
+#endif
+
 __attribute__((constructor)) static void early_power_hold() {
   assert_power_hold();
+#if POWER_MARKERS
+  pm_pins();
+  pm_mark(PM_BOOT);
+#endif
 }
 
 static void release_pad_hold() {
@@ -1578,6 +1635,54 @@ static void low_power_sleep() {
   esp_deep_sleep((uint64_t)LOW_POWER_CHECK_S * 1000000ULL);
 }
 
+// ------------------------------------------------- light sleep in refresh
+//
+// -DLIGHT_SLEEP_REFRESH=1, a test build for the bench: while the panel
+// refreshes (the clear in M5.begin() and the scheduled draw, ~11 s a wake
+// together) the CPU waits in M5GFX's busy loop, delay(1) at a time, at about
+// 40 mA. This idle hook puts the chip in light sleep (~2.9 mA) instead, for
+// as long as the panel reports busy, woken by the busy line changing level
+// (or a 2 s timer, as a safety net). Armed only with the radio off and
+// outside toggle sessions, where a flick must not be missed. Measured
+// against the plain build with POWER_MARKERS; not for a board in service.
+#if LIGHT_SLEEP_REFRESH
+static const gpio_num_t EPD_BUSY_PIN = GPIO_NUM_4;
+static volatile bool ls_armed = false;
+static volatile uint32_t ls_sleeps = 0;
+static volatile int64_t ls_us = 0;
+
+static bool ls_idle_hook() {
+  if (!ls_armed) return true;
+  lgfx::IPanel *panel = M5.Display.getPanel();
+  if (!panel || !panel->displayBusy()) return true;
+  // The busy level differs by panel (the older one pulls low, the SSD1681
+  // high): wake on whichever level means done.
+  const int busy_level = gpio_get_level(EPD_BUSY_PIN);
+  uart_wait_tx_idle_polling((uart_port_t)CONFIG_ESP_CONSOLE_UART_NUM);
+  gpio_hold_en(POWER_HOLD_PIN);
+  gpio_wakeup_enable(EPD_BUSY_PIN, busy_level ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
+  esp_sleep_enable_gpio_wakeup();
+  esp_sleep_enable_timer_wakeup(2000000ULL);
+  const int64_t t0 = esp_timer_get_time();
+  esp_light_sleep_start();
+  ls_us += esp_timer_get_time() - t0;
+  ls_sleeps++;
+  gpio_wakeup_disable(EPD_BUSY_PIN);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+  gpio_hold_dis(POWER_HOLD_PIN);
+  return true;
+}
+
+static void ls_install() {
+  esp_register_freertos_idle_hook_for_cpu(ls_idle_hook, xPortGetCoreID());
+}
+static void ls_arm(bool on) { ls_armed = on; }
+#define LS_ARM(on) ls_arm(on)
+#else
+#define LS_ARM(on) ((void)0)
+#endif
+
 // -------------------------------------------------------------------- main
 
 static void sleep_until(time_t next_poll) {
@@ -1590,16 +1695,27 @@ static void sleep_until(time_t next_poll) {
   if (remaining < 5) remaining = 5;
   else if (remaining > (int32_t)POLL_PERIOD_S) remaining = POLL_PERIOD_S;
 
+  PM_MARK(PM_PRE);
   arm_toggle_wake();
   arm_ulp_wake();
   // Panel down, pads latched, then sleep - the order matters; see
   // docs/coreink-micropython-notes.md.
   M5.Display.powerSaveOn();
+#if LIGHT_SLEEP_REFRESH
+  ls_arm(false);
+  Serial.printf("light sleep: %u times, %d ms this wake\n",
+                (unsigned)ls_sleeps, (int)(ls_us / 1000));
+#endif
   gpio_hold_en(POWER_HOLD_PIN);
-  gpio_deep_sleep_hold_en();
   Serial.printf("sleeping %d s (awake %d ms)\n",
                 (int)remaining, (int)(esp_timer_get_time() / 1000));
   Serial.flush();
+#if POWER_MARKERS
+  pm_mark(PM_SLEEP);          // held high through the sleep
+  gpio_hold_en(MARK_SEG);
+  gpio_hold_en(MARK_ID);
+#endif
+  gpio_deep_sleep_hold_en();
   esp_deep_sleep((uint64_t)remaining * 1000000ULL);
 }
 
@@ -2045,6 +2161,7 @@ static void run_poll(const Config &cfg) {
   battery_rest_mv = battery_mv();
 #endif
   int64_t t_wifi = esp_timer_get_time();
+  PM_MARK(PM_WIFI);
   int32_t ch = rtc.wifi_channel;
   uint8_t bssid[6];
   memcpy(bssid, rtc.wifi_bssid, 6);
@@ -2062,6 +2179,7 @@ static void run_poll(const Config &cfg) {
     other_left = false;
   }
   int64_t wifi_ms = (esp_timer_get_time() - t_wifi) / 1000;
+  PM_END();
 
   if (slot < 0) {
     // A transient WiFi failure skips this cycle rather than being fatal; the
@@ -2147,6 +2265,7 @@ static void run_poll(const Config &cfg) {
   State s;
   state_init(s);
   int64_t t_fetch = esp_timer_get_time();
+  PM_MARK(PM_FETCH);
   lookup_budget_ms = other_left ? LOOKUP_BUDGET_SHORT_MS : LOOKUP_BUDGET_MS;
   lookup_quiet = other_left;
   bool ok = fetch_pump_data(cfg, s, rtc.snap.alarmKey);
@@ -2196,6 +2315,7 @@ static void run_poll(const Config &cfg) {
   // before drawing.
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
+  PM_END();
 
   rtc.stats.polls++;
   note_poll(slot, s.rawLink);
@@ -2374,6 +2494,12 @@ static void run_poll(const Config &cfg) {
 void setup() {
   release_pad_hold();
   stop_ulp_wake();
+#ifdef CPU_MHZ
+  // -DCPU_MHZ=80, a test build for the bench: the whole wake at 80 MHz
+  // instead of 240 (the probe: 31 instead of 40 mA while waiting). WiFi
+  // works at 80; the radio's own current does not change.
+  setCpuFrequencyMhz(CPU_MHZ);
+#endif
   Serial.begin(115200);
 
   // --- Low power (see there): everything before M5.begin(), so the panel
@@ -2463,8 +2589,16 @@ void setup() {
   // Costs ~1.9s per wake (measured 2.35s -> 4.27s). Still well under the
   // MicroPython build's 5.26s, and correctness first.
   mcfg.clear_display = true;
+#if LIGHT_SLEEP_REFRESH
+  ls_install();
+  ls_arm(true);
+#endif
+  PM_END();
+  PM_MARK(PM_BEGIN);
   M5.begin(mcfg);
   M5.Display.powerSaveOff();
+  PM_END();
+  LS_ARM(false);
 
   Config cfg;
 #if PORTAL_AP_TEST
@@ -2607,8 +2741,14 @@ void setup() {
   // Tested before the increment so cycle 0 - the first draw after a cold
   // boot, which has the splash still on the panel to clear - is a full one.
   refresh_battery();
+  LS_ARM(true);
+  PM_MARK(PM_DRAW);
   compose(SCREEN_MAIN, rtc.snap, cfg, (rtc.cycle % FULL_REFRESH_EVERY) == 0,
           rtc.session_start);
+#if POWER_MARKERS
+  M5.Display.waitDisplay();   // the draw segment ends with the refresh
+#endif
+  PM_END();
   rtc.cycle++;
 
   note_awake();

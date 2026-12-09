@@ -10,6 +10,15 @@ See ../SETUP.md for the wiring and ../TESTPLAN.md for the steps.
     python3 ppk2_capture.py --voltage 3700 --repeat 3 # three runs, back to back
     python3 ppk2_capture.py --voltage 4100 --voltage 3700 --voltage 3400
     python3 ppk2_capture.py --analyse results/<run>   # redo the report
+    python3 ppk2_capture.py --firmware --duration-s 3600 --note "plain"
+                                                      # the real firmware, an hour
+
+--firmware measures the display firmware built with -DPOWER_MARKERS=1
+(firmware/minimed-coreink, TESTPLAN.md section 8) instead of the probe: its
+phase ids 22-28 below, no end marker, the capture stops after --duration-s,
+and the saved trace is binned at 10 ms instead of 1 ms (an hour of 1 ms
+bins does not fit in memory comfortably). The report adds the whole cycle
+(sleep start to sleep start) and the daily charge it implies.
 
 The supply alone does not start a Core Ink: press its power button once the
 script asks. The probe then runs, switches itself off for 20 s and starts the
@@ -69,6 +78,25 @@ STEPS = {
     21: ("board off, RTC alarm on", "off"),
 }
 
+# The firmware's phase ids (-DPOWER_MARKERS=1, PM_* in minimed-coreink.ino):
+# 22-28, which the probe does not use, so one table reads both. Ids 40 and
+# 41 are not markers: analyse() derives them from the sleep segments.
+FW_STEPS = {
+    22: ("fw: boot, to M5.begin()", "event"),
+    23: ("fw: M5.begin() with panel clear", "event"),
+    24: ("fw: WiFi join", "event"),
+    25: ("fw: fetch (nohistory, trend12h), radio off", "event"),
+    26: ("fw: scheduled draw, to the end of the refresh", "event"),
+    27: ("fw: arm wake sources, panel power save", "event"),
+    28: ("fw: deep sleep (+ next ROM boot)", "sleep"),
+}
+DERIVED = {
+    40: ("fw: whole wake (sleep end to sleep start)", "event"),
+    41: ("fw: whole cycle (sleep start to sleep start)", "event"),
+}
+ALL_STEPS = {**STEPS, **FW_STEPS, **DERIVED}
+FW_SLEEP_ID = 28
+
 
 # ---------------------------------------------------------------- capture
 
@@ -112,7 +140,7 @@ def deglitch(x, prev, upto):
     return y, n
 
 
-def capture(ppk2, max_s, wait_s, first):
+def capture(ppk2, max_s, wait_s, first, firmware=False, tbin=BIN):
     """Measure one probe run, from its first pulse to its END_ID. The board
     is already supplied; the run starts when it powers up (the power button
     for the first run of a series, the probe's RTC alarm for the ones after
@@ -120,7 +148,8 @@ def capture(ppk2, max_s, wait_s, first):
     end. Returns the edge events (sample positions from the start of the
     kept trace, with the cumulative current there), the 1 ms trace, whether
     the run completed, and when its first pulse came (None: it never
-    started)."""
+    started). firmware: no END_ID, the run is complete after max_s; tbin:
+    samples per saved trace bin."""
     # A fresh stream: what is left of the last one would cost the alignment.
     time.sleep(0.1)
     ppk2.ser.reset_input_buffer()
@@ -158,6 +187,8 @@ def capture(ppk2, max_s, wait_s, first):
                           datetime.datetime.now().strftime("%H:%M"))
                     t_prompt = now
             elif now - started.timestamp() > max_s:
+                if firmware:
+                    end_at = now    # the planned end: complete
                 break
             # Whole 4-byte samples only: get_samples() (ppk2-api 0.9.2) loses
             # the word alignment when a read is shorter than the sample it has
@@ -237,26 +268,27 @@ def capture(ppk2, max_s, wait_s, first):
             cum = float(csum[-1])
             n_total += len(cur)
 
-            # 1 ms bins for the saved trace
+            # trace bins (1 ms, or 10 ms for the firmware) for the saved trace
             rest_cur = np.concatenate((rest_cur, cur))
             rest_d0 = np.concatenate((rest_d0, d0))
             rest_d1 = np.concatenate((rest_d1, d1))
-            nb = len(rest_cur) // BIN
+            nb = len(rest_cur) // tbin
             if nb:
-                c = rest_cur[:nb * BIN].reshape(nb, BIN).mean(axis=1)
-                s0 = rest_d0[:nb * BIN].reshape(nb, BIN).max(axis=1)
-                s1 = rest_d1[:nb * BIN].reshape(nb, BIN).max(axis=1)
+                c = rest_cur[:nb * tbin].reshape(nb, tbin).mean(axis=1)
+                s0 = rest_d0[:nb * tbin].reshape(nb, tbin).max(axis=1)
+                s1 = rest_d1[:nb * tbin].reshape(nb, tbin).max(axis=1)
                 trace.extend(zip(c.tolist(), s0.tolist(), s1.tolist()))
-                rest_cur, rest_d0, rest_d1 = rest_cur[nb * BIN:], rest_d0[nb * BIN:], rest_d1[nb * BIN:]
-            if started is None and len(trace) > 2 * PRE_START_MS:
+                rest_cur, rest_d0, rest_d1 = rest_cur[nb * tbin:], rest_d0[nb * tbin:], rest_d1[nb * tbin:]
+            pre_bins = PRE_START_MS * BIN // tbin
+            if started is None and len(trace) > 2 * pre_bins:
                 # Waiting may take hours: keep only the last seconds before
                 # the run. Events are indexed from the start of the kept trace.
-                drop = len(trace) - PRE_START_MS
+                drop = len(trace) - pre_bins
                 del trace[:drop]
-                base += drop * BIN
+                base += drop * tbin
 
             # The end: END_ID pulses with no segment after them for a second.
-            if ids_since_seg >= END_ID and end_at is None:
+            if not firmware and ids_since_seg >= END_ID and end_at is None:
                 end_at = time.time()
             if end_at and time.time() - end_at > 1.5:
                 break
@@ -267,8 +299,10 @@ def capture(ppk2, max_s, wait_s, first):
 
 # --------------------------------------------------------------- analysis
 
-def analyse(events, trace):
-    """Segments from the marker events: one row per measured segment."""
+def analyse(events, trace, tbin=BIN, firmware=False):
+    """Segments from the marker events: one row per measured segment.
+    tbin: samples per trace bin. firmware: the ids are FW_STEPS, and the
+    whole wake and the whole cycle are derived from the sleep segments."""
     tr = np.asarray([t[0] for t in trace]) if trace else np.empty(0)
     rows = []
     count, open_seg = 0, None
@@ -319,9 +353,9 @@ def analyse(events, trace):
             start, c0, sid = open_seg
             dur = (idx - start) / RATE
             charge_uc = (cum - c0) / RATE                    # uA*s = uC
-            b0, b1 = start // BIN, max(start // BIN + 1, idx // BIN)
+            b0, b1 = start // tbin, max(start // tbin + 1, idx // tbin)
             seg = tr[b0:b1] if len(tr) else np.empty(0)
-            name, skind = STEPS.get(sid, ("?", "?"))
+            name, skind = ALL_STEPS.get(sid, ("?", "?"))
             if sid < 0:
                 sid, name = 0, "unreadable id (%d pulses, not every 2 ms)" % -sid
             row = {
@@ -334,13 +368,33 @@ def analyse(events, trace):
             if row["kind"] == "wake":
                 # The sleep floor is the median; what is above it is the wake.
                 row["wake_cost_uC"] = charge_uc - row["median_uA"] * dur
+            row["_i"], row["_c0"], row["_i1"], row["_c1"] = start, c0, idx, cum
             rows.append(row)
             open_seg = None
             last_down = (idx, sid)
+    if firmware:
+        rows += derive_cycles(rows)
     # an id followed directly by another id (or the end) was a skipped step
     seen = {r["id"] for r in rows}
-    skipped = [i for i in STEPS if i not in seen]
+    skipped = [i for i in (FW_STEPS if firmware else STEPS) if i not in seen]
     return rows, skipped
+
+
+def derive_cycles(rows):
+    """Firmware runs: from each sleep segment to the next one, the whole
+    wake (sleep end to sleep start: every phase, marked or not, and the
+    markers themselves) and the whole cycle (sleep start to sleep start)."""
+    sl = sorted((r for r in rows if r["id"] == FW_SLEEP_ID), key=lambda r: r["_i"])
+    out = []
+    for a, b in zip(sl, sl[1:]):
+        for sid, i0, c0 in ((40, a["_i1"], a["_c1"]), (41, a["_i"], a["_c0"])):
+            dur = (b["_i"] - i0) / RATE
+            ch = (b["_c0"] - c0) / RATE
+            name, kind = DERIVED[sid]
+            out.append({"id": sid, "name": name, "kind": kind, "start_s": i0 / RATE,
+                        "duration_s": dur, "charge_uC": ch, "avg_uA": ch / dur if dur else 0.0,
+                        "median_uA": float("nan"), "peak_1ms_uA": float("nan")})
+    return out
 
 
 def off_gap(tr, down_idx, on_idx):
@@ -382,9 +436,13 @@ def fmt(v, unit, scale=1.0, nd=1):
 def write_report(outdir, meta, rows, skipped):
     s = summarise(rows)
     v = meta["voltage_mV"] / 1000.0
-    lines = ["# Core Ink power probe, %s, %.2f V" % (meta["started"], v), "",
-             "Probe sequence complete: %s. Repo commit %s. PPK2 %s." %
-             ("yes" if meta["complete"] else "**no** (timed out)", meta.get("git", "?"), meta.get("port", "?")),
+    fw = meta.get("firmware", False)
+    steps = FW_STEPS if fw else STEPS
+    lines = ["# Core Ink %s, %s, %.2f V" % ("firmware (POWER_MARKERS)" if fw else "power probe",
+                                           meta["started"], v), "",
+             "%s: %s. Repo commit %s. PPK2 %s." %
+             ("Captured for the planned time" if fw else "Probe sequence complete",
+              "yes" if meta["complete"] else "**no** (timed out)", meta.get("git", "?"), meta.get("port", "?")),
              "", "Figures are means over the repeats; the range (max - min) in brackets where n > 1.",
              "Charge in µC (1 mAh = 3.6 C); energy = charge x %.2f V." % v, "",
              "| id | step | n | duration | average | median | peak (1 ms) | charge | energy |",
@@ -402,10 +460,19 @@ def write_report(outdir, meta, rows, skipped):
             fmt(r["avg_uA"][0], "mA", 1e-3, 3), fmt(r["median_uA"][0], "mA", 1e-3, 3),
             fmt(r["peak_1ms_uA"][0], "mA", 1e-3, 1), charge, energy))
     if skipped:
-        lines += ["", "Skipped or not seen: " + ", ".join("%d (%s)" % (i, STEPS[i][0]) for i in skipped) +
+        lines += ["", "Skipped or not seen: " + ", ".join("%d (%s)" % (i, steps[i][0]) for i in skipped) +
                   ". WiFi and HTTP steps are skipped when the board has no settings in NVS "
                   "(set it up with the real firmware first) or cannot reach the network or proxy."]
-    lines += ["", "Raw: segments.csv (every repeat), events.csv (marker edges), trace_1khz.csv.gz (1 ms means)."]
+    cyc = [r for r in rows if r["id"] == 41]
+    if cyc:
+        ch = sum(r["charge_uC"] for r in cyc)
+        dur = sum(r["duration_s"] for r in cyc)
+        per_day = ch / dur * 86400 / 3.6e6 if dur else float("nan")       # mAh
+        lines += ["", "**Per day** from %d whole cycles (%.0f s each on average): %.1f mAh, "
+                  "%.1f days on 390 mAh. Toggle sessions not included." %
+                  (len(cyc), dur / len(cyc), per_day, 390 / per_day if per_day else float("nan"))]
+    lines += ["", "Raw: segments.csv (every repeat), events.csv (marker edges), trace_1khz.csv.gz "
+              "(%d ms means)." % meta.get("trace_bin_ms", 1)]
     open(os.path.join(outdir, "report.md"), "w").write("\n".join(lines) + "\n")
     with open(os.path.join(outdir, "segments.csv"), "w", newline="") as f:
         keys = ["id", "name", "kind", "start_s", "duration_s", "charge_uC", "avg_uA", "median_uA",
@@ -416,7 +483,7 @@ def write_report(outdir, meta, rows, skipped):
             w.writerow(r)
 
 
-def save_raw(outdir, events, trace):
+def save_raw(outdir, events, trace, bin_ms=1):
     with open(os.path.join(outdir, "events.csv"), "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["sample", "kind", "cum_uA_samples"])
@@ -424,7 +491,7 @@ def save_raw(outdir, events, trace):
     with gzip.open(os.path.join(outdir, "trace_1khz.csv.gz"), "wt") as f:
         f.write("ms,mean_uA,seg,id\n")
         for i, (c, s0, s1) in enumerate(trace):
-            f.write("%d,%.1f,%d,%d\n" % (i, c, s0, s1))
+            f.write("%d,%.1f,%d,%d\n" % (i * bin_ms, c, s0, s1))
 
 
 def load_raw(outdir):
@@ -463,17 +530,29 @@ def main():
     ap.add_argument("--results", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results"))
     ap.add_argument("--note", default="", help="free text for meta.json (board, battery, room temperature)")
     ap.add_argument("--analyse", metavar="RUNDIR", help="redo the report of a saved run, no capture")
+    ap.add_argument("--firmware", action="store_true",
+                    help="measure the display firmware built with -DPOWER_MARKERS=1, not the probe")
+    ap.add_argument("--duration-s", type=int, default=3600,
+                    help="--firmware: seconds to record from the first marker (default 3600)")
     a = ap.parse_args()
 
     if a.analyse:
         meta = json.load(open(os.path.join(a.analyse, "meta.json")))
         events, trace = load_raw(a.analyse)
-        rows, skipped = analyse(events, trace)
+        fw = meta.get("firmware", False)
+        rows, skipped = analyse(events, trace, meta.get("trace_bin_ms", 1) * BIN, fw)
         write_report(a.analyse, meta, rows, skipped)
         print(open(os.path.join(a.analyse, "report.md")).read())
         return
 
     series = [mv for mv in (a.voltage or [3700]) for _ in range(a.repeat)]
+    tbin = 10 * BIN if a.firmware else BIN
+    if a.firmware:
+        # The firmware never ends a run and never switches itself off: one
+        # run per press of the power button.
+        if len(series) > 1:
+            sys.exit("--firmware takes one voltage and no --repeat: the firmware does not restart itself")
+        a.max_s = a.duration_s
     for mv in series:
         if not 3000 <= mv <= 4400:
             sys.exit("%d mV is outside 3000-4400, the range of a LiPo cell" % mv)
@@ -492,7 +571,8 @@ def main():
             # new voltage is set before the next run powers up.
             ppk2.set_source_voltage(mv)
             print("run %d of %d at %d mV" % (n + 1, len(series), mv))
-            events, trace, complete, started, glitches = capture(ppk2, a.max_s, a.wait_s, first=(n == 0))
+            events, trace, complete, started, glitches = capture(ppk2, a.max_s, a.wait_s, first=(n == 0),
+                                                                 firmware=a.firmware, tbin=tbin)
             if started is None:
                 sys.exit("  the board did not start within %d s; series stopped" % a.wait_s)
             outdir = os.path.join(a.results, started.strftime("%Y%m%d-%H%M%S") + "-%dmV" % mv)
@@ -500,12 +580,13 @@ def main():
             meta = {"started": started.isoformat(timespec="seconds"), "voltage_mV": mv, "complete": complete,
                     "git": git_rev(), "port": port, "python": platform.python_version(),
                     "rate_hz": RATE, "note": a.note, "samples": len(trace) * BIN,
-                    "marker_glitches": glitches}
+                    "marker_glitches": glitches, "firmware": a.firmware,
+                    "trace_bin_ms": tbin // BIN}
             if glitches:
                 print("  %d marker glitches filtered (levels under %.1f ms)" % (glitches, GLITCH / RATE * 1000))
             json.dump(meta, open(os.path.join(outdir, "meta.json"), "w"), indent=1)
-            save_raw(outdir, events, trace)
-            rows, skipped = analyse(events, trace)
+            save_raw(outdir, events, trace, tbin // BIN)
+            rows, skipped = analyse(events, trace, tbin, a.firmware)
             write_report(outdir, meta, rows, skipped)
             print(open(os.path.join(outdir, "report.md")).read())
             print("saved in", os.path.abspath(outdir))

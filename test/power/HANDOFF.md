@@ -23,19 +23,12 @@ measure. Read with `CLAUDE.md` in this folder and the root `CLAUDE.md`.
 
 ## Can be done on any machine
 
-1. **The `-DPOWER_MARKERS=1` test build of the real firmware** (TESTPLAN
-   section 8): drive G25 (MARK_SEG) and G26 (MARK_ID, 1 ms high / 1 ms
-   low pulses) around boot, `M5.begin()`, WiFi, fetch, draw, sleep, with
-   step ids that do not clash with the probe's (`STEPS` in
-   `ppk2_capture.py`, END_ID 30). Either extend `STEPS` or give the
-   script a second id table; changing the protocol means changing both
-   sides and saying so in the commit. Never leave the build on a board
-   in service. Compile check:
-   `arduino-cli compile --fqbn esp32:esp32:m5stack_coreink:PartitionScheme=huge_app --build-property "compiler.cpp.extra_flags=-DPOWER_MARKERS=1" firmware/minimed-coreink`
-2. **Variants to measure afterwards**, each behind its own test flag:
-   80 MHz outside WiFi; light sleep while the panel refreshes (wake on its
-   busy line instead of M5GFX's busy wait); a shorter switch-off than
-   `timerSleep()` for the board-off option.
+1. **Done (2026-12-09):** `-DPOWER_MARKERS=1` (ids 22-28, probe
+   protocol unchanged, `FW_STEPS` in the script, `--firmware` mode),
+   `-DCPU_MHZ=80` and `-DLIGHT_SLEEP_REFRESH=1` in the real firmware;
+   TESTPLAN section 8, runs T-F0 to T-F3. Compiled, not yet run.
+2. **Still to build:** a shorter switch-off than `timerSleep()` for the
+   board-off option.
 3. **Open question to read up on:** the probe's `M5.begin()` with the
    clear took 7.1 s, the firmware's whole cycle was timed at 4.3 s. Look at
    what M5Unified does in `begin()` on the Core Ink that the firmware's
@@ -44,9 +37,10 @@ measure. Read with `CLAUDE.md` in this folder and the root `CLAUDE.md`.
 
 ## Needs the lab machine (PPK2)
 
-- The firmware with `POWER_MARKERS`, over hours: the real per-wake charge
-  and the daily total against the ~79 mAh estimate.
-- The variants above, three runs each against that baseline.
+- T-F0 to T-F3 (TESTPLAN section 8): the firmware with `POWER_MARKERS`,
+  plain, at 80 MHz, with light sleep during the refresh, and both; three
+  one-hour runs each. The real per-wake charge and the daily total
+  against the ~79 mAh estimate.
 - Cold-boot cost from the off state (decides the board-off option).
 - T-2 (4.1 V and 3.4 V, x3 each) and T-V (3.3 down to 3.0 V, one step
   at a time): the threshold for *Please charge*.

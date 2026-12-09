@@ -122,13 +122,54 @@ README would add.
 
 ## 8. Phase 2 (not in the probe)
 
-- **The real firmware, instrumented**: a test build of
-  `firmware/minimed-coreink` that drives the same two markers around its own
-  phases (boot, WiFi, fetch, draw, sleep), measured over 24 h. Validates the
-  model against the product.
-- **Optimisation variants**, one at a time against that baseline: 80 MHz;
-  panel clear every N wakes; ULP period; light sleep in switch sessions;
-  board off between polls.
+- **The real firmware, instrumented** (T-F): the display firmware built
+  with `-DPOWER_MARKERS=1` marks its phases on the same two pins, ids
+  22-28 (`FW_STEPS` in `ppk2_capture.py`, `PM_*` in the sketch):
+
+  | Id | Phase |
+  |---|---|
+  | 22 | boot: first code to just before `M5.begin()` |
+  | 23 | `M5.begin()` with the panel clear |
+  | 24 | WiFi join |
+  | 25 | fetch: `nohistory`, `trend12h`, plan B learning, radio off |
+  | 26 | the scheduled draw, to the end of the refresh |
+  | 27 | arming the wake sources, panel power save |
+  | 28 | deep sleep, and the next wake's ROM boot |
+  | 40, 41 | derived, not markers: the whole wake and the whole cycle |
+
+  `ppk2_capture.py --firmware --duration-s 3600` records from the first
+  marker for an hour (10 ms trace bins), and the report adds the charge
+  per day implied by the whole cycles. The markers themselves cost about
+  0.35 s at ~40 mA a wake (~2 % of it): compare builds that all carry them.
+  Procedure:
+  1. The spare board needs the real firmware's settings (WiFi, proxy) in
+     NVS, as for the probe (SETUP.md), and a proxy that answers.
+  2. Build and flash one variant (below); a USB rehearsal first, serial log
+     watched: phases in order, polls every 5 minutes, and for light sleep
+     the `light sleep: N times, M ms this wake` line.
+  3. Unplug USB, start the capture, press the power button. The first cycle
+     is a cold boot; the report's per-day line uses whole cycles only.
+     **Do not touch the switch** during a run: toggle sessions are not
+     marked and would land in a cycle.
+  4. Three one-hour runs per variant, a fresh power-button start each.
+
+  Variants (`--build-property "compiler.cpp.extra_flags=..."`):
+
+  | Run | Flags | Expected from the probe |
+  |---|---|---|
+  | T-F0 | `-DPOWER_MARKERS=1` | baseline: ~580 mC a wake, ~79 mAh a day; settles the 7.1 s vs 4.3 s question (23 against the whole wake) |
+  | T-F1 | `-DPOWER_MARKERS=1 -DCPU_MHZ=80` | 23, 26 and the waits cheaper by ~9 mA; WiFi (24) about the same |
+  | T-F2 | `-DPOWER_MARKERS=1 -DLIGHT_SLEEP_REFRESH=1` | 23 and 26 near the panel's own current; perhaps ~400 mC less a wake |
+  | T-F3 | all three | whether 80 MHz still adds anything once the waits sleep |
+
+  For T-F2, also look at the panel after a few cycles (ghosting must be no
+  worse than the plain build's) and at the serial log of the rehearsal (the
+  light sleeps must end when the refresh does, not on the 2 s timer each
+  time). Light sleep from an idle hook is new here: if the rehearsal hangs,
+  resets or skips refreshes, stop and report rather than measure.
+- **Optimisation variants still to build**: board off between polls (a
+  shorter switch-off than `timerSleep()`); panel clear every N wakes;
+  light sleep in switch sessions.
 - **The low-battery path** (T-LB): the firmware built with
   `-DLOW_BATT_MV=3300` (docs/testing.md) on the spare board, set up with
   the lab's WiFi and a proxy, the PPK2 as the battery. Procedure:
