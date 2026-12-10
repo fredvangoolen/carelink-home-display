@@ -1,0 +1,14 @@
+{
+ "started": "2026-12-09T22:59:21",
+ "voltage_mV": 3700,
+ "complete": true,
+ "git": "e7adea7-dirty",
+ "port": "/dev/ttyACM0",
+ "python": "3.15.2",
+ "rate_hz": 100000,
+ "note": "T-F0: POWER_MARKERS=1, plain build, run 2, ~14 C",
+ "samples": 36086100,
+ "marker_glitches": 152,
+ "firmware": true,
+ "trace_bin_ms": 10
+}
