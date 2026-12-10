@@ -170,23 +170,30 @@ README would add.
 - **Optimisation variants still to build**: board off between polls (a
   shorter switch-off than `timerSleep()`); panel clear every N wakes;
   light sleep in switch sessions.
-- **The low-battery path** (T-LB): the firmware built with
-  `-DLOW_BATT_MV=3300` (docs/testing.md) on the spare board, set up with
-  the lab's WiFi and a proxy, the PPK2 as the battery. Procedure:
-  1. Source at 3.7 V, power button: an ordinary poll every 5 minutes.
-  2. Lower to 3.35 V: polls go on (above the threshold).
-  3. Lower to 3.25 V: at the next wake *Please charge* is drawn without a
-     WiFi start (no ~290 mA peak in the trace), and the current falls to
-     about 1 uA (board off). Record the charge of that last wake.
-  4. Raise to 4.1 V: the board stays off (on a real battery only a charger,
-     or the power button, starts it). Press the power button: an ordinary
-     poll.
-  5. With the source just below the threshold, press the power button:
-     the message again, and off again, without a WiFi start.
+- **The low-battery path** (T-LB): since 0.14 the release firmware
+  itself, no test flag: below 3.4 V at rest (read after `M5.begin()`,
+  before the radio) a scheduled wake or a power-on draws *Please charge*
+  and switches the board off. The threshold comes from the run-down logs
+  of two boards (2026-12-10: last polls at 3046 and 3144 mV, 3.4 V reached
+  2 h 15 min and 1 h 20 min before them). On the spare board, set up with
+  the lab's WiFi and a proxy that answers, the PPK2 as the battery, USB
+  unplugged: `host/ppk2_lowbatt.py` steps the supply and judges each step
+  from the current (a WiFi peak is a second with a sample over 200 mA; off
+  is 10 s under 20 µA; a wake is a second averaging over 10 mA):
 
-  Pass: no WiFi peak in any wake below the threshold, the message on the
-  panel (by eye), off-current about 1 uA, and normal polling above it.
-  `ppk2_capture.py` does not change the voltage within a run; use the nRF
-  Connect Power Profiler app, or a few lines of `ppk2-api`
-  (`set_source_voltage`) in a separate script. The threshold itself comes
-  from the run-down logs (`-DBATTERY_LOG=1`) and T-V.
+  | Step | Supply | Held | Prompt | Pass when |
+  |---|---|---|---|---|
+  | 1 | 3.7 V | 7 min | power button | a poll (WiFi peak) |
+  | 2 | 3.5 V | 7 min | | a poll |
+  | 3 | 3.3 V | 7 min | | a wake, no WiFi peak, then off (~1 µA) |
+  | 4 | 4.1 V | 2 min | | stays off: only a charger or the button starts it |
+  | 5 | 4.1 V | 2 min | power button | a poll |
+  | 6 | 3.3 V | 7 min | | a wake, no WiFi peak, off |
+  | 7 | 3.3 V | 1 min | power button | the same: message, off, no WiFi |
+
+  By eye: *Please charge* on the panel after steps 3, 6 and 7. The steps
+  keep 100 mV from the threshold, because the board's ADC reading can sit
+  some tens of mV from the PPK2's voltage (`--above`/`--below` to change
+  them). The current alone is the evidence: the marker capture cannot run
+  at the same time (one script owns the PPK2). Run it three times;
+  a single FAIL is a finding, not noise.

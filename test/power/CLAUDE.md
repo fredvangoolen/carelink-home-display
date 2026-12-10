@@ -76,5 +76,6 @@ Findings feed `firmware/minimed-coreink/README.md` ("Energy"). Phase 2 is
 TESTPLAN section 8: the real firmware built with `-DPOWER_MARKERS=1` (ids
 22-28 on the same pins, `ppk2_capture.py --firmware`), its variants
 (`-DCPU_MHZ=80`, `-DLIGHT_SLEEP_REFRESH=1`), and the low-battery check
-before the radio (T-LB, `-DLOW_BATT_MV`). These are test builds of the
-display firmware: like the probe, never on a display in service.
+before the radio (T-LB: the release build since 0.14, `host/ppk2_lowbatt.py`).
+The marker builds are test builds of the display firmware: like the probe,
+never on a display in service.

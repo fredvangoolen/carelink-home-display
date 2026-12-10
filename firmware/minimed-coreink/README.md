@@ -473,8 +473,13 @@ journalctl -u carelink2-proxy | grep "display <ip> battery"
 A run-down on battery then gives the discharge curve and the last voltage
 the board reached before it went dark, without a cable, a meter or opening
 the case. That is what the threshold for *Please charge* before the radio
-starts is to be set from (the board was seen to start at ~3.2 V for the last
-time, 2026-12-05). The same option is worth keeping for **porting to other
+starts was set from: two boards run down on 2026-12-10 polled for the last
+time at 3046 and 3144 mV at rest (after 3.9 and 5.25 days, the second from
+a full charge), and passed 3.4 V 2 h 15 min and 1 h 20 min before that. The
+release firmware (0.14) draws *Please charge* and switches off below 3.4 V;
+the cells stay flat around 3.6-3.8 V for days and then fall fast, so a
+higher threshold buys margin for little running time. Charging back to
+~4.2 V took about 2.5 hours on USB. The same option is worth keeping for **porting to other
 battery-powered boards**: their cells, regulators and power latches differ,
 so a low-battery threshold copied from this board would be a guess, and one
 run-down with this log replaces the guess with a measurement. It also shows

@@ -123,7 +123,7 @@ arduino-cli compile --fqbn "$FQBN" --upload -p <port> firmware/minimed-coreink
 - ArduinoJson rejects input that looser parsers accept (an empty string from a
   proxy with a dead token, for one). Check what the proxy really sends.
 - **Test builds** (`-DPLAN_A_RETRY_CYCLES=2`, `-DPORTAL_AP_TEST=1`,
-  `-DWATCHDOG_TEST_S=20`, `-DBROWNOUT_TEST=1`, `-DBATTERY_LOG=1`, `-DLOW_BATT_MV=3300`, `-DPOWER_MARKERS=1`,
+  `-DWATCHDOG_TEST_S=20`, `-DBROWNOUT_TEST=1`, `-DBATTERY_LOG=1`, `-DLOW_BATT_MV=4500`, `-DPOWER_MARKERS=1`,
   `-DCPU_MHZ=80`, `-DLIGHT_SLEEP_REFRESH=1`, `LAYOUT_TEST`) must never be
   left on a board; see
   docs/testing.md.
@@ -131,9 +131,12 @@ arduino-cli compile --fqbn "$FQBN" --upload -p <port> firmware/minimed-coreink
   the last snapshot and sleeps. `RtcState` is `RTC_NOINIT_ATTR` so it
   survives that reset; `setup()` decides what a cold boot is from the reset
   reason. Anything new that blocks for long (the setup portal) must call
-  `watchdog_off()` first. A brownout reset instead draws *Please charge* and
-  checks the battery every 10 s before `M5.begin()` (which would wipe it)
-  until it reads 3.8 V.
+  `watchdog_off()` first. Below 3.4 V at rest (read after `M5.begin()`,
+  before the radio; from the 2026-12-10 run-down logs) a scheduled wake or a
+  power-on draws *Please charge* and drops the power latch: the board is off
+  (~1 µA) until a charger or the power button starts it. A brownout reset,
+  the fallback, also draws *Please charge* and checks the battery every 10 s
+  before `M5.begin()` (which would wipe it) until it reads 3.8 V.
 - Power the board from a proper adapter. A weak USB port passes everything
   except the WiFi radio's inrush and then looks like a software hang
   (docs/lessons.md).

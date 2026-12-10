@@ -81,7 +81,18 @@ row keeps counting.
 
 ### Please charge
 
-A brownout reset is different: the battery could not carry the WiFi
+Before the battery gives out: on every scheduled wake (and at power-on) the
+display reads its battery before the radio starts. Below 3.4 V it draws the
+screen described below and switches itself off, without polling. Two
+boards run down on purpose (2026-12-10) gave their last poll at 3.05 and
+3.14 V, and reached 3.4 V one to two hours before that. Off, the board
+draws next to nothing and the panel keeps the message; a charger (or the
+power button) starts it as from power-on, and above 3.4 V it polls as
+usual. A flick at a low battery still shows the screens; the next poll
+catches it.
+
+A brownout reset (the fallback, should a battery sag faster than the
+5-minute check) is different: the battery could not carry the WiFi
 radio's start-up, and trying again would only repeat it. The display then
 draws a screen of its own in place of the main screen: an empty battery
 with a plug, *Please charge*, and *Last reading HH:MM* (no glucose value,

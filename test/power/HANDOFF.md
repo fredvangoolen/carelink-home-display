@@ -42,6 +42,9 @@ measure. Read with `CLAUDE.md` in this folder and the root `CLAUDE.md`.
   one-hour runs each. The real per-wake charge and the daily total
   against the ~79 mAh estimate.
 - Cold-boot cost from the off state (decides the board-off option).
+- **T-LB first** (TESTPLAN section 8): the 0.14 firmware's switch-off
+  below 3.4 V, with `host/ppk2_lowbatt.py`, three runs. It gates the
+  v0.14 tag: the release waits for a pass.
 - T-2 (4.1 V and 3.4 V, x3 each) and T-V (3.3 down to 3.0 V, one step
   at a time): the threshold for *Please charge*.
 - Still unexplained: the first refresh in a mode being slower; the
