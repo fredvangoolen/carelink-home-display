@@ -921,8 +921,16 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
   else if (s.rssi >= -75) snprintf(signal, sizeof(signal), "%d dBm fair", s.rssi);
   else                    snprintf(signal, sizeof(signal), "%d dBm weak", s.rssi);
 
-  char port[8], version[16];
+  char port[8], board[24], version[16];
   snprintf(port, sizeof(port), "%u", c.proxyport);
+  // The board's id for an inventory: the last three bytes of the WiFi MAC,
+  // as the router names it (esp32-XXXXXX), and which panel it has (the
+  // newer D67 gets no per-wake clear, see panel_setup()). The full MAC is on Debug.
+  uint8_t m[6] = {0};
+  if (esp_read_mac(m, ESP_MAC_WIFI_STA) == ESP_OK)
+    snprintf(board, sizeof(board), "%02X%02X%02X %s", m[3], m[4], m[5], panel_type);
+  else
+    snprintf(board, sizeof(board), "-- %s", panel_type);
   snprintf(version, sizeof(version), "V%s", VERSION_SHOWN);
   String runtime = fmt_runtime(session_start);
 
@@ -949,15 +957,22 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
     // whole width.
     {"Proxy",    c.proxyaddr.length() ? c.proxyaddr.c_str() : "--"},
     {"Port",     port},
+    {"Board",    board},
     {"Version",  version},
   };
+  // Ten rows since 0.16 (Board): the gap shrinks if they would not fit,
+  // rather than the last row running off the panel.
   int lh = font_height(g, FONT_LABEL);
+  const int n = sizeof(rows) / sizeof(rows[0]);
+  int gap = 5;
+  if (n > 1 && y + n * lh + (n - 1) * gap > PANEL_H - 2)
+    gap = max(0, (PANEL_H - 2 - y - n * lh) / (n - 1));
   for (auto &r : rows) {
     // An SSID, an IPv4 address, a hostname: the one place on any screen
     // where user-supplied text of unbounded length is rendered, so these are
     // right-aligned and truncated rather than trusted to fit.
     draw_kv_row(g, y, r.label, FONT_LABEL, r.value, FONT_LABEL, COLOR_BLACK);
-    y += lh + 5;
+    y += lh + gap;
   }
 }
 

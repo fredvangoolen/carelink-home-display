@@ -10,9 +10,16 @@
 #include <M5Unified.h>
 #include "types.h"
 
+// Which panel M5GFX found: "M09", "D67" or "?". Set in setup() right after
+// M5.begin() (panel_setup() in the sketch), read by Device & Network.
+extern const char *panel_type;
+// Pushes a composed screen to the panel in the EPD mode already set; on the
+// D67 the first refresh of a wake is a fast one (see panel_setup()).
+void push_screen(M5Canvas &canvas);
+
 // Shown on the info screen; kept here so both the screen and the sketch
 // agree on one string.
-#define VERSION_STR "0.15"
+#define VERSION_STR "0.16"
 // What the board shows and reports: VERSION_STR, plus "-beta" in any test
 // build (docs/testing.md), so one left on a board is seen on Device &
 // Network and in the proxy's log. VERSION_STR itself stays a plain literal:

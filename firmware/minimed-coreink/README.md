@@ -380,7 +380,7 @@ assumed ~50 mA that is ~0.03 mAh, so ~7-8 mAh a day over 288 polls (about a
 tenth of the battery) and under 1 % for the switch wakes. Not current
 measurements: see the PPK2 plan below.
 
-## Newer boards: the GDEW0154D67 panel needs a prime
+## Newer boards: the GDEW0154D67 panel
 
 Later Core Ink batches have a GDEW0154D67 panel (SSD1681) where the boards
 this was developed on have the GDEW0154M09; M5GFX picks the driver by
@@ -390,10 +390,25 @@ the quality-mode clear in `M5.begin()` shows nothing: it reports done in
 refresh after it until the refresh mode changes once. Every screen of
 this firmware, the setup portal's included, stayed blank on such a board
 (2026-12-11), while M5Stack's factory test, which starts in `epd_text`,
-drew. Since 0.15 `panel_prime()` refreshes once in `epd_fastest` right
-after `M5.begin()` (nothing changes on the glass, ~0.3 s), on the D67
-only; the serial log says `panel: GDEW0154D67, primed`. The M09 boards
-are untouched.
+drew. 0.15 worked around it with one `epd_fastest` refresh after the
+clear. The D67's quality refresh is also a full flashing refresh by
+itself, so clear plus draw flashed it twice a wake.
+
+Since 0.16 the clear is no longer done by `M5.begin()` but just after it
+(`panel_setup()`), and only on the M09. The D67 gets no clear, and its
+first refresh of a wake is always a fast one (`push_screen()`): without
+the clear, a first refresh in quality mode leaves the D67 black, and
+fastest-then-quality gave a correct image but two flashes again. A fast
+refresh right after start-up flickers once by itself (the driver sends
+the image inverted, then normal), so a D67 now flickers once a wake, a
+switch wake as before. No ghosting seen in the first hours (2026-12-11);
+the 0.15 clear plus prime is the way back if it ghosts.
+
+Every boot logs `board: id XXXXXX, mac ..., panel M09|D67`, and *Device &
+Network* has a *Board* row with the same id (the last three bytes of the
+WiFi MAC, as the router names the board: `esp32-XXXXXX`) and the panel
+type, for an inventory: ten rows now, the gap between them shrinking if
+they would not fit.
 
 ## Measured on this board
 

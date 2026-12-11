@@ -23,12 +23,14 @@
 
 #include <M5Unified.h>
 #include <lgfx/v1/panel/Panel_GDEW0154D67.hpp>
+#include <lgfx/v1/panel/Panel_GDEW0154M09.hpp>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <time.h>
 #include "driver/gpio.h"
 #include "esp_timer.h"
+#include "esp_mac.h"
 #include "esp_sleep.h"
 #include "esp_task_wdt.h"
 #include "esp_rom_crc.h"
@@ -1175,32 +1177,63 @@ static void dump_canvas_ascii(M5Canvas &canvas) {
 // pointer because rtc is declared further down.
 static const DebugStats *debug_stats = nullptr;
 
-// The newer Core Ink panel (GDEW0154D67, SSD1681; M5GFX picks the driver
-// by reading the panel's id) shows NOTHING for a quality-mode refresh that
-// follows the quality-mode clear in M5.begin(): the refresh reports done in
-// ~250 ms instead of ~1 s and the glass stays white, and every quality
-// refresh after it does the same, until the refresh mode changes. A mode
-// change makes the driver send its update settings again (0x22), after
-// which quality refreshes work. Found 2026-12-11 on a spare board: setup
-// portal blank, every screen blank, while M5Stack's factory test (which
-// starts in epd_text) drew. The older GDEW0154M09 of the boards in service
-// does not need this, so it is left alone there.
+// Two panels. The older GDEW0154M09 needs the per-wake clear (see the
+// comment at mcfg.clear_display in setup()). The newer GDEW0154D67
+// (SSD1681, later Core Ink batches; M5GFX picks the driver by reading the
+// panel's id) behaves differently in two ways:
 //
-// The prime: one refresh in epd_fastest of what is already on the glass
-// (white, after the clear). Nothing changes visibly; ~0.3 s.
-static bool panel_is_d67() {
-  static lgfx::Panel_GDEW0154D67 probe;      // no RTTI: compare vtables
+// - A quality-mode refresh that follows the quality-mode clear shows
+//   NOTHING: it reports done in ~250 ms instead of ~1 s, the glass stays
+//   white, and so does every quality refresh after it until the refresh
+//   mode changes once. Found 2026-12-11 on a spare board: every screen
+//   blank, while M5Stack's factory test (which starts in epd_text) drew.
+//   0.15 worked around it with a fastest-mode refresh after the clear.
+// - Its quality refresh is itself a full flashing refresh, which scrubs the
+//   panel, so clear plus draw flashed it twice a wake.
+//
+// Since 0.16 the D67 gets no clear. Its first refresh after M5.begin()
+// must not be a quality one either: without the clear that one leaves the
+// panel BLACK (2026-12-11), while a first refresh in a fast mode works -
+// and that one flickers once by itself (the driver sends the image
+// inverted, then normal, after a mode change). Fastest-then-quality gave a
+// correct image but two flashes again. So on the D67 the first refresh of
+// a wake is done in epd_fast whatever was asked (push_screen()): one
+// flicker a wake, as a switch wake always had. To be confirmed against
+// ghosting over a day of use; the 0.15 clear plus prime is the way back.
+static bool d67_refreshed = false;   // a refresh done this wake (RAM: per boot)
+
+// Every composed screen goes to the panel through here, in the EPD mode
+// already set. Declared in screens.h for the portal.
+void push_screen(M5Canvas &canvas) {
+  if (!d67_refreshed && strcmp(panel_type, "D67") == 0 &&
+      M5.Display.getEpdMode() == epd_mode_t::epd_quality)
+    M5.Display.setEpdMode(epd_mode_t::epd_fast);
+  d67_refreshed = true;
+  canvas.pushSprite(0, 0);
+}
+// Which panel M5GFX found, for Device & Network and the boot log: "M09",
+// "D67", or "?" for neither (a driver this build does not know).
+const char *panel_type = "?";
+
+static void panel_identify() {
+  static lgfx::Panel_GDEW0154D67 d67;        // no RTTI: compare vtables
+  static lgfx::Panel_GDEW0154M09 m09;
   lgfx::IPanel *p = M5.Display.getPanel();
-  return p && *(void **)p == *(void **)&probe;
+  if (!p) return;
+  if (*(void **)p == *(void **)&d67) panel_type = "D67";
+  else if (*(void **)p == *(void **)&m09) panel_type = "M09";
 }
 
-static void panel_prime() {
-  if (!panel_is_d67()) return;
-  M5.Display.setEpdMode(epd_mode_t::epd_fastest);
-  M5.Display.drawPixel(0, 0, TFT_WHITE);
-  M5.Display.display();
-  M5.Display.waitDisplay();
-  Serial.println("panel: GDEW0154D67, primed with a fastest-mode refresh");
+static void panel_setup() {
+  panel_identify();
+  // The board's id for an inventory: the last three bytes of the WiFi MAC,
+  // as the router names it (esp32-XXXXXX), with the full MAC and the panel.
+  uint8_t m[6] = {0};
+  esp_read_mac(m, ESP_MAC_WIFI_STA);
+  Serial.printf("board: id %02X%02X%02X, mac %02X:%02X:%02X:%02X:%02X:%02X, panel %s\n",
+                m[3], m[4], m[5], m[0], m[1], m[2], m[3], m[4], m[5], panel_type);
+  if (strcmp(panel_type, "D67") == 0) return;   // no clear: see above
+  M5.Display.clear();   // what M5.begin() did with clear_display = true
 }
 
 static void compose(int screen, const State &s, const Config &c,
@@ -1216,7 +1249,7 @@ static void compose(int screen, const State &s, const Config &c,
     dump_font_metrics(canvas);
     dump_canvas_ascii(canvas);
 #endif
-    canvas.pushSprite(0, 0);
+    push_screen(canvas);
     canvas.deleteSprite();
   } else {
     // Should not happen here - this build has ~275KB free where MicroPython
@@ -1776,7 +1809,7 @@ static void show_wipe(bool yes, const char *msg, bool full_refresh) {
   if (msg) draw_status_screen(g, msg);
   else     draw_wipe_dialog(g, yes);
   if (sprite) {
-    canvas.pushSprite(0, 0);
+    push_screen(canvas);
     canvas.deleteSprite();
   }
 }
@@ -2625,7 +2658,10 @@ void setup() {
   //
   // Costs ~1.9s per wake (measured 2.35s -> 4.27s). Still well under the
   // MicroPython build's 5.26s, and correctness first.
-  mcfg.clear_display = true;
+  //
+  // Since 0.16 the clear is done just after M5.begin() (panel_setup()), and
+  // only on the GDEW0154M09: the newer D67 gets no clear at all (see there).
+  mcfg.clear_display = false;
 #if LIGHT_SLEEP_REFRESH
   ls_install();
   ls_arm(true);
@@ -2634,7 +2670,7 @@ void setup() {
   PM_MARK(PM_BEGIN);
   M5.begin(mcfg);
   M5.Display.powerSaveOff();
-  panel_prime();
+  panel_setup();
   PM_END();
   LS_ARM(false);
 

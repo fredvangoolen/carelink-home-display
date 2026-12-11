@@ -476,7 +476,7 @@ static void status(const char *msg) {
     return;
   }
   draw_status_screen(canvas, msg);
-  canvas.pushSprite(0, 0);
+  push_screen(canvas);
   canvas.deleteSprite();
 }
 
@@ -515,7 +515,7 @@ static void show_join(const char *ssid, const String &pass) {
     return;
   }
   draw_join_screen(canvas, ssid, pass.c_str());
-  canvas.pushSprite(0, 0);
+  push_screen(canvas);
   canvas.deleteSprite();
 }
 
