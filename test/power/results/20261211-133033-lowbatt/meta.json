@@ -1,0 +1,11 @@
+{
+ "started": "2026-12-11T13:30:33",
+ "git": "6376574-dirty",
+ "port": "/dev/ttyACM0",
+ "realigned": 0,
+ "dropped_bytes": 0,
+ "note": "T-LB run 3, 0.14 release, ~14 C",
+ "above": 3500,
+ "below": 3300,
+ "high": 4100
+}

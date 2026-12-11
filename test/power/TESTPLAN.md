@@ -178,10 +178,11 @@ README would add.
   2 h 15 min and 1 h 20 min before them). On the spare board, set up with
   the lab's WiFi and a proxy that answers, the PPK2 as the battery, USB
   unplugged: `host/ppk2_lowbatt.py` steps the supply and judges each step
-  from the current (a WiFi peak is a second with a sample over 200 mA; off
+  from the current (a WiFi peak is a second with a 1 ms mean over 120 mA, from the T-F0
+  runs: WiFi join 160-305 mA, every other step 74 mA at most; off
   is 10 s under 20 µA; a wake is a second averaging over 10 mA):
 
-  | Step | Supply | Held | Prompt | Pass when |
+  | Step | Supply | Held | Press | Pass when |
   |---|---|---|---|---|
   | 1 | 3.7 V | 7 min | power button | a poll (WiFi peak) |
   | 2 | 3.5 V | 7 min | | a poll |
@@ -191,7 +192,21 @@ README would add.
   | 6 | 3.3 V | 7 min | | a wake, no WiFi peak, off |
   | 7 | 3.3 V | 1 min | power button | the same: message, off, no WiFi |
 
-  By eye: *Please charge* on the panel after steps 3, 6 and 7. The steps
+  A step with a press waits for it, however long, and is held from the
+  press: nobody needs to be at the bench at a set minute, only to come by
+  three times (the start, after step 4, after step 6). Hold the button
+  for about 2 s: a short press lets go before the firmware holds the
+  power, and the board is off again within 2 s (the script says so and
+  waits for another press). A peak in the 3 s
+  after the board was off is the switch-on (1301 mA in a rehearsal, the
+  boost's capacitors), not WiFi, which starts 8 s later. Single samples
+  are not used: the rehearsal also had ~1 A ones through a whole wake.
+  The supply changes only while the board rests: a step that ends in a
+  wake runs on (60 s at most) until deep sleep or off, so no wake reads
+  its battery on one side of a change and polls on the other.
+
+  By eye: *Please charge* on the panel after steps 3, 6 and 7 (e-paper
+  keeps it: a look at the next press will do). The steps
   keep 100 mV from the threshold, because the board's ADC reading can sit
   some tens of mV from the PPK2's voltage (`--above`/`--below` to change
   them). The current alone is the evidence: the marker capture cannot run
