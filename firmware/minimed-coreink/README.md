@@ -396,7 +396,7 @@ Of a cycle, the panel takes ~2.3 s of e-paper waveform, WiFi association 1.2 s, 
 
 Battery life was never timed against the poll interval; the current is now
 measured (next section), and the arithmetic there answers the 600 s
-question: roughly 5 days at 300 s, about 7 at 600 s.
+question: 4.8 days at 300 s measured, about 6.7 at 600 s by the same figures.
 
 ### Energy: measured on a spare board (2026-12-08)
 
@@ -404,8 +404,8 @@ Measured with a Nordic PPK2 powering a spare Core Ink at 3.7 V through
 `BAT`, internal battery disconnected, running a probe firmware that steps
 through one thing at a time (`test/power/`; eight runs). The full write-up,
 with the board's power path from its schematic, is
-`test/power/coreink-power.md`. **This firmware itself has not been
-measured yet**: the per-wake figures below are the probe's, added up.
+`test/power/coreink-power.md`. The table is the probe's; this firmware
+itself was measured after it (T-F0, below the table).
 
 | | |
 |---|---|
@@ -421,18 +421,33 @@ measured yet**: the per-wake figures below are the probe's, added up.
 | ULP every 20 ms instead of 100 ms | +5 µA |
 | board switched off (`timerSleep()`) | ~1 µA; the switch-off itself 92 mC, 2.2 s |
 
-**One wake of this firmware, estimated**: wake 1.4 + `M5.begin()` and clear
-303 + main screen in quality mode 184 + join 71 + `nohistory` and
-`trend12h` ~20 = **~580 mC**. At 288 wakes a day that is 46 mAh, plus
-33 mAh of floor (1.37 mA around the clock): **~79 mAh a day, about 5 days
-on 390 mAh**, in line with the 4-5 days seen. The clear and the quality
-redraw are 84 % of a wake and about half the battery; the floor is 40 %.
+**This firmware, measured** (T-F0, 2026-12-09/10: a `-DPOWER_MARKERS=1`
+build of 0.13 at 3.7 V, three one-hour runs, `test/power/results/`):
 
-One thing does not add up yet: the probe's `M5.begin()` with the clear
-takes 7.1 s, while this firmware's whole cycle was timed at 4.3 s (above).
-Until the firmware is measured (a `-DPOWER_MARKERS=1` build driving the
-probe's marker pins, phase 2 in `test/power/`), take the split as
-indicative and the daily total as the check.
+| Step of a scheduled wake | Time | Charge |
+|---|---|---|
+| boot, to `M5.begin()` | 0.06 s | 4 mC |
+| `M5.begin()` with the panel clear | 7.06 s | **350 mC** |
+| WiFi join | 1.14 s | 78 mC |
+| fetch (`nohistory`, `trend12h`), radio off | 0.17 s | 25 mC |
+| draw, to the end of the refresh | 2.75 s | **138 mC** |
+| arm the wake sources, panel power save | 0.15 s | 8 mC |
+| **whole wake** | **11.8 s** | **633 mC** |
+| deep sleep until the next wake (1.385 mA) | 294 s | 407 mC |
+
+A cycle is 1040 mC: **81.6 mAh a day, 4.8 days on 390 mAh**, in line with
+the 3.9 and 5.25 days of the 2026-12-10 run-down. The clear is 55 % of a
+wake and a third of the battery, the draw 22 % of a wake; the floor is
+39 % of the battery. One fetch in the third run took 20.9 s (a 2.1 C
+wake), which takes that run to 92.6 mAh a day: a slow network costs
+directly.
+
+Caveats: the bench was at about 14 C, the displays in service at about
+21 C, and the e-paper refresh is slower in the cold, so a wake at room
+temperature is probably somewhat cheaper. The floor depends on the
+battery voltage through the boost converter: 1.385 mA at 3.7 V, 2.1 mA at
+3.3 V (T-LB). The 4.3 s cycle timed earlier (above) was the outlier; the
+clear alone takes 7 s.
 
 Not an issue here, but worth knowing: an RTC alarm that has fired holds the
 BM8563's `INT` low against two pull-ups, +0.64 mA, until cleared.
@@ -441,7 +456,7 @@ sets no RTC alarm. A design that does (option 5) must clear it.
 
 | # | Change | Gain, measured or estimated | Trade-off |
 |---|---|---|---|
-| 1 | Measure the firmware itself (`POWER_MARKERS` build) | settles the split above | a test build; never left on a board |
+| 1 | Measure the firmware itself (`POWER_MARKERS` build) | done (T-F0, above); the basis for the rows below | a test build; never left on a board |
 | 2 | No panel clear on every wake | up to ~300 mC a wake, ~24 mAh a day, the largest single item | ghosted very visibly without it (2026-12-02, above), so probably not viable |
 | 3 | Light sleep while the panel refreshes, woken by its busy line | the ESP32 waits at ~40 mA through clear and redraw; at 2.9 mA most of ~490 mC a wake goes | M5GFX waits busy; needs its own wait. Not measured |
 | 4 | CPU at 80 MHz | 9 mA less while waiting: 25-100 mC a wake, 2-8 mAh a day | drawing and parsing slightly slower; WiFi still works at 80 |
