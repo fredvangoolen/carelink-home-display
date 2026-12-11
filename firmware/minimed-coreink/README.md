@@ -380,6 +380,21 @@ assumed ~50 mA that is ~0.03 mAh, so ~7-8 mAh a day over 288 polls (about a
 tenth of the battery) and under 1 % for the switch wakes. Not current
 measurements: see the PPK2 plan below.
 
+## Newer boards: the GDEW0154D67 panel needs a prime
+
+Later Core Ink batches have a GDEW0154D67 panel (SSD1681) where the boards
+this was developed on have the GDEW0154M09; M5GFX picks the driver by
+reading the panel's id. On the D67, a quality-mode refresh straight after
+the quality-mode clear in `M5.begin()` shows nothing: it reports done in
+~250 ms instead of ~1 s, the glass stays white, and so does every quality
+refresh after it until the refresh mode changes once. Every screen of
+this firmware, the setup portal's included, stayed blank on such a board
+(2026-12-11), while M5Stack's factory test, which starts in `epd_text`,
+drew. Since 0.15 `panel_prime()` refreshes once in `epd_fastest` right
+after `M5.begin()` (nothing changes on the glass, ~0.3 s), on the D67
+only; the serial log says `panel: GDEW0154D67, primed`. The M09 boards
+are untouched.
+
 ## Measured on this board
 
 | | |

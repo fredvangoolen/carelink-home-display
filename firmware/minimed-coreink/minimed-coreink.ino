@@ -22,6 +22,7 @@
 // dead monitor.
 
 #include <M5Unified.h>
+#include <lgfx/v1/panel/Panel_GDEW0154D67.hpp>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -1173,6 +1174,34 @@ static void dump_canvas_ascii(M5Canvas &canvas) {
 // The debug screen's counters; set in setup() once rtc is known good. A
 // pointer because rtc is declared further down.
 static const DebugStats *debug_stats = nullptr;
+
+// The newer Core Ink panel (GDEW0154D67, SSD1681; M5GFX picks the driver
+// by reading the panel's id) shows NOTHING for a quality-mode refresh that
+// follows the quality-mode clear in M5.begin(): the refresh reports done in
+// ~250 ms instead of ~1 s and the glass stays white, and every quality
+// refresh after it does the same, until the refresh mode changes. A mode
+// change makes the driver send its update settings again (0x22), after
+// which quality refreshes work. Found 2026-12-11 on a spare board: setup
+// portal blank, every screen blank, while M5Stack's factory test (which
+// starts in epd_text) drew. The older GDEW0154M09 of the boards in service
+// does not need this, so it is left alone there.
+//
+// The prime: one refresh in epd_fastest of what is already on the glass
+// (white, after the clear). Nothing changes visibly; ~0.3 s.
+static bool panel_is_d67() {
+  static lgfx::Panel_GDEW0154D67 probe;      // no RTTI: compare vtables
+  lgfx::IPanel *p = M5.Display.getPanel();
+  return p && *(void **)p == *(void **)&probe;
+}
+
+static void panel_prime() {
+  if (!panel_is_d67()) return;
+  M5.Display.setEpdMode(epd_mode_t::epd_fastest);
+  M5.Display.drawPixel(0, 0, TFT_WHITE);
+  M5.Display.display();
+  M5.Display.waitDisplay();
+  Serial.println("panel: GDEW0154D67, primed with a fastest-mode refresh");
+}
 
 static void compose(int screen, const State &s, const Config &c,
                     bool full_refresh, time_t session_start,
@@ -2605,6 +2634,7 @@ void setup() {
   PM_MARK(PM_BEGIN);
   M5.begin(mcfg);
   M5.Display.powerSaveOff();
+  panel_prime();
   PM_END();
   LS_ARM(false);
 
