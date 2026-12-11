@@ -21,7 +21,7 @@ firmware takes the first rule that matches, in this order
 | 1 | **Pump alarm**, e.g. *Low Sensor Glucose (14:05)* | `lastAlarm` less than 15 minutes old, with a `faultId`. Text from the fault table; the time in brackets is when it happened | 15 minutes after the alarm; a low alarm once the reading is above 70, a high alarm once it is below 180; one cleared on the pump at the next poll; or a confirmed link fault |
 | 2 | **The pump's own banner**, e.g. *Pump suspended* | No reading confirmed, the pump in range of the phone, and CareLink sends a pump banner: that banner is the reason, so it wins over *No sensor data* | When the banner goes or a reading returns |
 | 3 | ***No sensor data since 13:40*** | No reading confirmed (3 polls), a reading seen since the board started | On the first poll with a reading |
-| 4 | **Link fault**: *No WiFi - see Network*, *Update failed - see Network*, *No link to proxy*, *CareLink login needed*, *Proxy has no data*, or plain *No sensor data* | The fault confirmed (3 polls) | On the first poll that gets data again |
+| 4 | **Link fault**: *No WiFi*, *Weak WiFi*, *Update failed - see Network*, *No link to proxy*, *CareLink login needed*, *Proxy has no data*, or plain *No sensor data* | The fault confirmed (3 polls) | On the first poll that gets data again |
 | 5 | ***No new reading for 25 min*** | Everything answers, but the reading is 20 minutes old or more | When a newer reading arrives |
 | 6 | **Pump banner or system status**, e.g. *BG REQUIRED* | Nothing above applies and CareLink sends one | When CareLink stops sending it |
 | — | nothing | Default | |
@@ -41,9 +41,10 @@ Everything except the alarm texts (from `faults.cpp`) and the pump banners
 | *No sensor data* | The same, with no reading seen since the board started (or no valid clock), so no time to name | As above |
 | *CareLink login needed* | The proxy answered with no data and its status page says *Valid token required*. Someone has to sign in again | 3 polls in a row |
 | *Proxy has no data* | The proxy answered with an empty body and gave no reason: its own internet, a CareLink outage or failed request, a token refresh failing unnoticed, or (reported, not yet logged) the pump out of range of the phone for a long time. Deliberately not worded as one cause: it has several | 3 polls in a row |
-| *No WiFi - see Network* | No WiFi network joined at all, plan A nor plan B. *Device & Network* shows WiFi *none* | 3 counted failures. The quick looks at 60/60/60/120 s after a failed join do not count |
-| *Update failed - see Network* | The poll never finished: the display's watchdog cut it off after 3 minutes, or it crashed. Usually a WiFi too weak to work with; see below | 3 in a row (each one counts) |
-| *No link to proxy* | Joined the WiFi, but no HTTP answer from the proxy | 3 polls in a row |
+| *No WiFi* | No WiFi network joined at all, plan A nor plan B. *Device & Network* shows WiFi *none* | 3 counted failures. The quick looks at 60/60/60/120 s after a failed join do not count |
+| *Weak WiFi* | *No link to proxy* or *Update failed* (below), at a signal under -67 dBm, where *Device & Network* stops calling it *good*: then the signal is the likely cause, and moving the display closer to the router the fix. 2026-12-11: at -72 dBm a board joined, got an address and lost the replies for 20 minutes while the proxy answered everyone else | As the fault it stands for |
+| *Update failed - see Network* | The poll never finished: the display's watchdog cut it off after 3 minutes, or it crashed. At a good signal; under -67 dBm it reads *Weak WiFi* (the signal of the last poll that joined) | 3 in a row (each one counts) |
+| *No link to proxy* | Joined the WiFi at a good signal, but no HTTP answer from the proxy; under -67 dBm it reads *Weak WiFi* | 3 polls in a row |
 | *No new reading for …* | Everything answers but the reading does not move: the phone app, or a proxy stuck on one fetch | Reading 20 minutes old or more |
 | *Pump suspended* | Plain words for the pump banner `DELIVERY_SUSPEND`, the only pump banner reworded. Others show as CareLink names them, underscores turned into spaces | Wherever a pump banner shows |
 | *Unknown error code nnn* | A `faultId` missing from the fault table. Still an alarm, still beeps | Rule 1 |
@@ -179,7 +180,7 @@ anything longer is cut at the end of line two.
 ## Where the desktop and the page differ
 
 - They have no WiFi join and no sleep cycle of their own, so never show
-  *No WiFi - see Network* or *Update failed - see Network*; their own
+  *No WiFi*, *Weak WiFi* or *Update failed - see Network*; their own
   failed fetch is *No link to proxy*.
 - They poll every minute, not every 5. *No link to proxy* waits for 3
   missed polls (3 minutes); the other messages show from the first poll

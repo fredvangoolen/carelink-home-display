@@ -224,8 +224,9 @@ onderbreking nooit te zien is.
 | *Proxy has no data* | de gateway krijgt geen gegevens van CareLink. Mogelijke oorzaken: het internet thuis werkt niet; CareLink zelf heeft een storing; de pomp is al lang buiten bereik van de telefoon van de patiënt (of de telefoon staat uit of is offline); soms een aanmeldprobleem bij CareLink dat de gateway niet als zodanig herkent | kijk na of je internet werkt, en of de telefoon van de patiënt bij de pomp is en online; de gateway probeert het elke minuut opnieuw. Blijft het zo terwijl dat allemaal in orde is, bel je helper |
 | *CareLink login needed* | CareLink vraagt een nieuwe aanmelding | bel je helper (zie hieronder) |
 | *Please charge* (het hele scherm, met een lege batterij) | de batterij van het display is bijna leeg; het display werkt niet meer bij en heeft zichzelf uitgeschakeld, het scherm houdt de boodschap | steek de USB-kabel in: binnen een minuut start het en werkt het weer bij |
-| *No WiFi - see Network* | het display komt niet op de wifi | ga naar *Device & Network*: kijk de wifinaam na, en of *Signal* niet *weak* is; zet het display dichter bij de router, of kijk na of de router aanstaat |
-| *Update failed - see Network* | het display probeerde bij te werken maar raakte niet klaar, meermaals na elkaar; bijna altijd een te zwak wifisignaal | ga naar *Device & Network*: staat *Signal* op *weak*, zet het display dan dichter bij de router; blijft het, herstart dan beide (hieronder) |
+| *No WiFi* | het display komt niet op de wifi | kijk na of de router aanstaat; ga naar *Device & Network* en kijk daar de wifinaam na; zet het display dichter bij de router |
+| *Weak WiFi* | het display is op de wifi, maar het signaal is te zwak om bij te werken | zet het display dichter bij de router, of weg van metaal en schermen; het verdwijnt bij de volgende update die lukt |
+| *Update failed - see Network* | het display probeerde bij te werken maar raakte niet klaar, meermaals na elkaar | blijft het, herstart dan beide (hieronder) |
 | *No link to proxy* | het display is op de wifi maar bereikt de gateway niet | kijk na of de gateway stroom en zijn kabel heeft; herstart dan beide (hieronder) |
 
 ("Proxy" is de gateway.)

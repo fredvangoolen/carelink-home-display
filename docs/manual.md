@@ -211,8 +211,9 @@ says why. It appears only after about 15 minutes, so a short gap never shows.
 | *Proxy has no data* | the gateway gets no data from CareLink. Possible causes: the home internet is down; CareLink itself has an outage; the pump has been out of reach of the patient's phone for a long time (or the phone is off or offline); now and then a CareLink login problem the gateway does not recognise as one | check that your internet works, and whether the patient's phone is near the pump and online; the gateway tries again every minute. If it lasts with all of that fine, call your helper |
 | *CareLink login needed* | CareLink wants a new sign-in | call your helper (see below) |
 | *Please charge* (whole screen, with an empty battery) | the display's battery is nearly empty; the display has stopped updating and switched itself off, and the screen keeps the message | plug in the USB cable: within a minute it starts and updates again |
-| *No WiFi - see Network* | the display cannot join the WiFi | flick to *Device & Network*: check the WiFi name, and that *Signal* is not *weak*; move the display closer to the router or check the router is on |
-| *Update failed - see Network* | the display tried to update but did not finish, several times; nearly always a WiFi signal too weak to work with | flick to *Device & Network*: if *Signal* is *weak*, move the display closer to the router; if it keeps showing, restart both (below) |
+| *No WiFi* | the display cannot join the WiFi | check the router is on; flick to *Device & Network* and check the WiFi name there; move the display closer to the router |
+| *Weak WiFi* | the display is on the WiFi, but the signal is too weak for its updates to get through | move the display closer to the router, or away from metal and screens; it clears at the next update that gets through |
+| *Update failed - see Network* | the display tried to update but did not finish, several times | if it keeps showing, restart both (below) |
 | *No link to proxy* | the display is on the WiFi but cannot reach the gateway | check that the gateway has power and its cable; then restart both (below) |
 
 ("Proxy" is the gateway.)

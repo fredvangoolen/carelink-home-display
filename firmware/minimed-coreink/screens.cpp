@@ -298,15 +298,28 @@ static int draw_battery_icon(LovyanGFX &g, int x, int y, int state) {
 // person who will fix it: the caregiver needs to know whether this is theirs
 // to worry about. "No sensor data" is routine and clears itself; the other
 // three do not, and someone has to act.
-static const char *link_text(int link) {
+// The signal the Device & Network screen calls "good". Below it a joined
+// network that brings no answer is most likely the signal itself
+// (2026-12-11: at -72 dBm a board joined, got an address and then lost the
+// replies for 20 minutes, while the proxy answered everyone else).
+static const int RSSI_GOOD_DBM = -67;
+
+static bool weak_wifi(int rssi) { return rssi != 0 && rssi < RSSI_GOOD_DBM; }
+
+static const char *link_text(int link, int rssi = 0) {
+  // A joined network with no answer, or a poll cut off, at less than a
+  // good signal: say so in the words a caregiver can act on. The exact
+  // figure stays on Device & Network for whoever helps.
+  if ((link == LINK_NO_PROXY || link == LINK_ABORTED) && weak_wifi(rssi)) return "Weak WiFi";
   switch (link) {
     case LINK_NO_SENSOR:     return "No sensor data";
     case LINK_PROXY_NO_DATA: return "Proxy has no data";
     case LINK_PROXY_LOGIN:   return "CareLink login needed";
     case LINK_NO_PROXY:      return "No link to proxy";
-    // The two the display has on its own. Both point at the screen that
-    // shows which network it tried and how strong it was.
-    case LINK_NO_WIFI:       return "No WiFi - see Network";
+    // The two the display has on its own: no network joined at all, and a
+    // poll that never finished (its watchdog), which points at the screen
+    // that shows which network it tried and how strong it was.
+    case LINK_NO_WIFI:       return "No WiFi";
     case LINK_ABORTED:       return "Update failed - see Network";
     default:                 return "";
   }
@@ -362,7 +375,7 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
       snprintf(banner_buf, sizeof(banner_buf), "%s for %s", link_text(s.link), age);
     }
   } else if (s.link != LINK_OK) {
-    snprintf(banner_buf, sizeof(banner_buf), "%s", link_text(s.link));
+    snprintf(banner_buf, sizeof(banner_buf), "%s", link_text(s.link, s.rssi));
   } else if (reading_age_s(s) >= STALE_READING_S) {
     // Everything answers, but the reading does not move: phone out of range
     // of the pump, phone offline, or a proxy stuck on one fetch. Outranks the
@@ -896,7 +909,7 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
   // slow fetch, -79 and -82 regular ones and lookups that needed retries.
   char signal[24];
   if (s.rssi == 0)        snprintf(signal, sizeof(signal), "--");
-  else if (s.rssi >= -67) snprintf(signal, sizeof(signal), "%d dBm good", s.rssi);
+  else if (s.rssi >= RSSI_GOOD_DBM) snprintf(signal, sizeof(signal), "%d dBm good", s.rssi);
   else if (s.rssi >= -75) snprintf(signal, sizeof(signal), "%d dBm fair", s.rssi);
   else                    snprintf(signal, sizeof(signal), "%d dBm weak", s.rssi);
 
