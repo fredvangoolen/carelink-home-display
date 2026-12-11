@@ -23,11 +23,15 @@ firmware takes the first rule that matches, in this order
 | 3 | ***No sensor data since 13:40*** | No reading confirmed (3 polls), a reading seen since the board started | On the first poll with a reading |
 | 4 | **Link fault**: *No WiFi*, *Weak WiFi*, *Update failed - see Network*, *No link to proxy*, *CareLink login needed*, *Proxy has no data*, or plain *No sensor data* | The fault confirmed (3 polls) | On the first poll that gets data again |
 | 5 | ***No new reading for 25 min*** | Everything answers, but the reading is 20 minutes old or more | When a newer reading arrives |
-| 6 | **Pump banner or system status**, e.g. *BG REQUIRED* | Nothing above applies and CareLink sends one | When CareLink stops sending it |
+| 6 | ***Battery low - charge soon*** | The display's battery under 3.7 V at rest: the battery icon's empty step, same threshold and hysteresis. Display only, silent | Charged to 3.74 V (the icon's step up) |
+| 7 | **Pump banner or system status**, e.g. *BG REQUIRED* | Nothing above applies and CareLink sends one | When CareLink stops sending it |
 | — | nothing | Default | |
 
-Rule 5 outranks rule 6 on purpose: when the reading is stale, the pump
-banner is exactly as old.
+Rule 5 outranks rule 7 on purpose: when the reading is stale, the pump
+banner is exactly as old. Rule 6 sits under everything that says the number
+on screen cannot be trusted and over the pump's banner: in the 2026-12-10
+run-down it would have shown 22.5 h and 5.4 h before *Please charge* at
+3.4 V (3.6 V would have given 4.1 h and 2.3 h).
 
 ## The texts the display writes itself
 
@@ -45,6 +49,7 @@ Everything except the alarm texts (from `faults.cpp`) and the pump banners
 | *Weak WiFi* | *No link to proxy* or *Update failed* (below), at a signal under -67 dBm, where *Device & Network* stops calling it *good*: then the signal is the likely cause, and moving the display closer to the router the fix. 2026-12-11: at -72 dBm a board joined, got an address and lost the replies for 20 minutes while the proxy answered everyone else | As the fault it stands for |
 | *Update failed - see Network* | The poll never finished: the display's watchdog cut it off after 3 minutes, or it crashed. At a good signal; under -67 dBm it reads *Weak WiFi* (the signal of the last poll that joined) | 3 in a row (each one counts) |
 | *No link to proxy* | Joined the WiFi at a good signal, but no HTTP answer from the proxy; under -67 dBm it reads *Weak WiFi* | 3 polls in a row |
+| *Battery low - charge soon* | The display's own battery is under 3.7 V at rest: hours, not days, left before *Please charge*. Never beeps | Rule 6 |
 | *No new reading for …* | Everything answers but the reading does not move: the phone app, or a proxy stuck on one fetch | Reading 20 minutes old or more |
 | *Pump suspended* | Plain words for the pump banner `DELIVERY_SUSPEND`, the only pump banner reworded. Others show as CareLink names them, underscores turned into spaces | Wherever a pump banner shows |
 | *Unknown error code nnn* | A `faultId` missing from the fault table. Still an alarm, still beeps | Rule 1 |
@@ -168,7 +173,7 @@ message at all. That is the price of the rule, and it is deliberate.
 | *[132]* right of *mg/dL* | The last real reading, in brackets so it never passes for a current one. Only while the number is *---* |
 | The glucose band inverted | Reading above 180 or below 70. There is no red ink, so the whole band turns black |
 | Big or small number | Any message in the strip shrinks the number to make room for two lines |
-| Battery icon | Hidden whenever the strip has a message: no room |
+| Battery icon | Full from 3.9 V, half from 3.7 V. Hidden whenever the strip has a message: no room. Below 3.7 V the strip says *Battery low - charge soon*, so the empty step is said in words |
 | *Updated 4 min ago \| 09:55* | The age of the reading, then the time of this redraw. A clock that stops moving means the display itself stopped |
 | Trend screen: *No readings in 3 h* (or *12 h*) | A trend was fetched but holds no reading in the window shown |
 | Trend screen: *No trend from proxy* | No trend fetched since the board started |

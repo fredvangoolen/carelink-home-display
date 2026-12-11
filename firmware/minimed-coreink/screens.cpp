@@ -383,6 +383,15 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
     char age[24];
     age_txt(reading_age_s(s), age, sizeof(age));
     snprintf(banner_buf, sizeof(banner_buf), "No new reading for %s", age);
+  } else if (s.battState == BATT_EMPTY) {
+    // The empty battery in words. The icon alone was an outline nobody
+    // looked at, and it is hidden under any banner. Same threshold and
+    // hysteresis as the icon (battery_state()), so the two never disagree.
+    // Silent: the buzzer is for alarms. Below everything that says the
+    // number on screen is not to be trusted, above the pump's own banner.
+    // In the 2026-12-10 run-down it would have shown 22.5 h (board .24) and
+    // 5.4 h (board .14) before Please charge at 3.4 V.
+    snprintf(banner_buf, sizeof(banner_buf), "Battery low - charge soon");
   } else {
     snprintf(banner_buf, sizeof(banner_buf), "%s", s.banner);
   }
@@ -463,14 +472,13 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
   int row_a_y = has_banner ? sep_y + 8
                            : PANEL_H - MARGIN - row_b_h - 6 - row_a_h;
 
-  // "Charge device", centred in the gap under the separator.
+  // The battery icon, centred in the gap under the separator.
   //
   // Only when that gap exists: with a banner showing, row_a is pulled up to
   // sep_y + 8 and there is no room at all, so this would overprint the
-  // insulin row. The ask was to suppress it during an alarm; suppressing it
-  // for ANY banner is the same judgement - an alarm, a dead proxy or a pump
-  // banner all leave a screen too crowded to add to - and it is also the only
-  // layout that fits. The warning returns the moment the banner clears.
+  // insulin row. An empty battery is itself a banner ("Battery low - charge
+  // soon", above), so in practice the icon shows full or half only, and
+  // the low state is said in words.
   //
   // getBatteryLevel() reports -1 when it cannot tell, which must not read as
   // a flat battery. Sampled here at draw time rather than carried in the

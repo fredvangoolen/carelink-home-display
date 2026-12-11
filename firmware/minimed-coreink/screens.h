@@ -76,7 +76,10 @@ static const int TARGET_MGDL          = 100;
 // voltage is logged every cycle so one can be gathered; see the measurement
 // notes in main_m5coreink.py's draw_info_screen().
 static const int BATTERY_FULL_MV    = 3900;   // >= this: solid
-static const int BATTERY_HALF_MV    = 3700;   // >= this: half; below: empty
+static const int BATTERY_HALF_MV    = 3700;   // >= this: half; below: empty,
+                                              // and "Battery low - charge soon".
+// 3.7 V from the 2026-12-10 run-down: 5.4 and 22.5 h before the switch-off
+// at 3.4 V on the two boards; 3.6 V would have left only 2.3 and 4.1 h.
 // Hysteresis. A step UP needs this much more than the bare threshold, so a
 // pack resting near a boundary does not flip the symbol on alternate wakes.
 // Not theoretical: the first real reading came in at 3897mV against a 3900mV
