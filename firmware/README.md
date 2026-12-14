@@ -17,7 +17,6 @@ proxy's address ([docs/staging-setup.md](../docs/staging-setup.md)).
 |---|---|
 | [`minimed-coreink/`](minimed-coreink/) | the firmware: supported boards, build, hardware facts, energy |
 | [`tools/nvs-slot-edit/`](tools/nvs-slot-edit/) | a one-shot sketch to change one WiFi slot without redoing the setup (development and support) |
-| [`tools/ws154-bringup/`](tools/ws154-bringup/) | hardware checks for the planned Waveshare port ([docs/port-waveshare-s3-154.md](../docs/port-waveshare-s3-154.md)) |
 
 Building it yourself with `arduino-cli` is only needed to change the
 firmware: [`minimed-coreink/README.md`](minimed-coreink/README.md).
