@@ -1939,7 +1939,7 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
   // arrival on the info screen starts without them.
   int debug = 0;
   // The alarm list, shown in place of the main screen. The same rules; on
-  // it a flick scrolls (top: the first alarm shown) and a press leaves it.
+  // it a flick turns a page (top: the first alarm shown), a press leaves it.
   bool alarms = (screen == SCREEN_MAIN) && view;
   int top = alarm_top;
   uint32_t last_input = millis();
@@ -2106,7 +2106,7 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
     // latched direction is then the only record of which way it went.
     int dir = latched ? toggle_latched_dir : toggle_dir_now();
     if ((latched || dir != 0) && alarms) {
-      // On the alarm list a flick scrolls: down to older alarms, up to newer.
+      // On the alarm list a flick turns a page: down to older alarms, up to newer.
       // Only a press leaves it.
       if (dir == 0) dir = SCREEN_FORWARD;
       uint32_t release_by = millis() + TOGGLE_RELEASE_MAX_MS;
@@ -2115,13 +2115,13 @@ static int run_toggle_session(int screen, const State &s, const Config &c,
       delay(TOGGLE_DEBOUNCE_MS);
       toggle_take();
       const int n = s.alarmHistN < ALARM_HISTORY ? s.alarmHistN : ALARM_HISTORY;
-      int want = alarms_clamp_top(top + (dir == SCREEN_FORWARD ? 1 : -1), n);
+      int want = n > 0 ? alarms_page_step(M5.Display, s, top, dir) : top;
       if (want != top) {
         top = want;
         uint32_t t_draw = millis();
         refresh_battery();
         compose(SCREEN_ALARMS, s, c, false, session_start, false, top);
-        Serial.printf("toggle: alarms scrolled to %d, redraw %u ms\n", top,
+        Serial.printf("toggle: alarms page at %d, redraw %u ms\n", top,
                       (unsigned)(millis() - t_draw));
       }
       if (stuck) {
@@ -2698,11 +2698,9 @@ void setup() {
     int dir = woke_up_flick ? SCREEN_BACK : SCREEN_FORWARD;
     expire_alarm(rtc.snap, cfg, false);
     if (rtc.screen == SCREEN_MAIN && rtc.view) {
-      // The panel shows the alarm list: the flick scrolls it.
-      const int n = rtc.snap.alarmHistN < ALARM_HISTORY ? rtc.snap.alarmHistN : ALARM_HISTORY;
-      rtc.alarm_top = (uint8_t)alarms_clamp_top(
-          rtc.alarm_top + (dir == SCREEN_FORWARD ? 1 : -1), n);
-      Serial.printf("toggle wake: alarms scrolled to %u\n", (unsigned)rtc.alarm_top);
+      // The panel shows the alarm list: the flick turns a page.
+      rtc.alarm_top = (uint8_t)alarms_page_step(M5.Display, rtc.snap, rtc.alarm_top, dir);
+      Serial.printf("toggle wake: alarms page at %u\n", (unsigned)rtc.alarm_top);
       refresh_battery();
       compose(SCREEN_ALARMS, rtc.snap, cfg, false, rtc.session_start, false, rtc.alarm_top);
     } else {

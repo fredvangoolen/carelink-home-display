@@ -1078,8 +1078,49 @@ static void draw_history_screen(LovyanGFX &g, const State &s, const Config &c,
 // alarm a line with its date, time and kind, and its text wrapped in full
 // below. A pump battery change raises three in a minute, so the list reads
 // like a short story rather than one cryptic code. Ten do not fit on the
-// panel: top is the first one shown, and a flick moves it by one (see
-// run_toggle_session()). The bottom row says which ones are up.
+// panel: top is the first one shown, and a flick turns a page (see
+// alarms_page_step()). The bottom row says which ones are up.
+//
+// The last alarm on the page that starts at top: whole alarms only, the
+// first always shows. Draws nothing, so the drawing and the paging agree
+// on what a page is.
+static int alarms_page_last(LovyanGFX &g, const State &s, int top, int n) {
+  const int lh = font_height(g, FONT_LABEL);
+  int y = 4 + lh + 3 + 7;   // below draw_screen_header()
+  const int footer_y = PANEL_H - lh - 2;
+  int last = top;
+  for (int i = top; i < n; i++) {
+    char text[96];
+    fault_str(s.alarmHist[i].id, text, sizeof(text));
+    String lines[4];
+    int nl = wrap_text(g, text, PANEL_W - 2 * MARGIN, FONT_LABEL, lines, 4);
+    int need = (lh + 1) * (1 + nl);
+    if (i > top && y + need > footer_y - 2) break;
+    y += need + 5;
+    last = i;
+  }
+  return last;
+}
+
+// Pages are counted from the newest alarm, so they are always the same
+// ones: dir > 0 the next (older) page, else the previous one; the first or
+// last page stays put.
+int alarms_page_step(LovyanGFX &g, const State &s, int top, int dir) {
+  const int n = s.alarmHistN < ALARM_HISTORY ? s.alarmHistN : ALARM_HISTORY;
+  if (n <= 0) return 0;
+  top = alarms_clamp_top(top, n);
+  int start = 0, prev = 0;
+  for (;;) {
+    int last = alarms_page_last(g, s, start, n);
+    if (top <= last) {
+      if (dir > 0) return last + 1 < n ? last + 1 : start;
+      return top > start ? start : prev;
+    }
+    prev = start;
+    start = last + 1;
+  }
+}
+
 static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c, int top) {
   g.fillScreen(COLOR_WHITE);
   int y = draw_screen_header(g, "LAST ALARMS");
@@ -1099,16 +1140,13 @@ static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c, in
   const int n = s.alarmHistN < ALARM_HISTORY ? s.alarmHistN : ALARM_HISTORY;
   top = alarms_clamp_top(top, n);
   const int footer_y = PANEL_H - lh - 2;
-  int last = top - 1;
-  for (int i = top; i < n; i++) {
+  const int last = alarms_page_last(g, s, top, n);
+  for (int i = top; i <= last; i++) {
     const AlarmRec &r = s.alarmHist[i];
     char text[96];
     fault_str(r.id, text, sizeof(text));
     String lines[4];
     int nl = wrap_text(g, text, PANEL_W - 2 * MARGIN, FONT_LABEL, lines, 4);
-    int need = (lh + 1) * (1 + nl);
-    // Whole alarms only, except the first, which always shows.
-    if (i > top && y + need > footer_y - 2) break;
     // Local wall clock already: the digits as the pump wrote them.
     struct tm at;
     gmtime_r(&r.local, &at);
@@ -1121,7 +1159,6 @@ static void draw_alarms_screen(LovyanGFX &g, const State &s, const Config &c, in
     for (int k = 0; k < nl; k++, y += lh + 1)
       draw_text(g, lines[k].c_str(), MARGIN + 6, y, FONT_LABEL, COLOR_BLACK);
     y += 5;
-    last = i;
   }
   // Where in the list this is, and which ways a flick goes from here.
   char pos[32];

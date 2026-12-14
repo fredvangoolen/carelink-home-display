@@ -17,7 +17,7 @@ void push_screen(M5Canvas &canvas);
 
 // Shown on the info screen; kept here so both the screen and the sketch
 // agree on one string.
-#define VERSION_STR "0.16"
+#define VERSION_STR "0.17"
 // What the board shows and reports: VERSION_STR, plus "-beta" in any test
 // build (docs/testing.md), so one left on a board is seen on Device &
 // Network and in the proxy's log. VERSION_STR itself stays a plain literal:
@@ -125,7 +125,7 @@ static const int SCREEN_DEBUG = 99;
 // The debug screen's second page: the last polls (a second short press).
 static const int SCREEN_HISTORY = 97;
 // The last alarms: a short press on SCREEN_MAIN shows it in its place, a
-// flick scrolls it (down: older), another short press leaves it.
+// flick turns a page (down: older), another short press leaves it.
 static const int SCREEN_ALARMS = 96;
 // Not in the rotation either: "Please charge", drawn after a brownout and
 // left on the panel while the board waits for a charger (see setup()).
@@ -163,3 +163,6 @@ inline int alarms_clamp_top(int top, int n) {
   if (top > n - 1) top = n - 1;
   return top < 0 ? 0 : top;
 }
+// The alarm list's next page (dir > 0, older) or previous one: the first
+// alarm it shows. g only measures text.
+int alarms_page_step(LovyanGFX &g, const State &s, int top, int dir);
