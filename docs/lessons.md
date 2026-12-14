@@ -72,6 +72,47 @@ does not finish"); the debug screen's *Watchdog* and *Brownout/crash* rows say
 which it was next time, and a brownout now leaves *Please charge* on the
 panel instead of a blank one.
 
+## Two Core Inks that look the same have different panels
+
+Newer Core Inks have a GDEW0154D67 panel instead of the GDEW0154M09; the
+box, the case and M5Stack's documentation are the same. With the
+firmware written for the older panel, a new board showed nothing at all:
+the D67 driver in M5GFX skips the panel's update command after a clear.
+Since 0.16 the firmware handles both, and the Device & Network screen's
+*Board* row says which one a board has (for example `A1B2C3 D67`). The difference
+reaches the battery too: the older panel ghosts unless it is cleared on
+every wake, and that clear was the most expensive part of a wake. A D67
+board lasts about 7 days on a charge, an M09 board 4-5.
+
+When a board from a new batch misbehaves, check which panel it has
+before suspecting the code.
+
+## Most of a battery board's energy can be out of the firmware's reach
+
+Measured with a PPK2 (`test/power/coreink-power.md`): the Core Ink draws
+1.37 mA in deep sleep, half of it in resistors on the board, and that
+floor is 33 mAh of the 50-80 mAh a day. Nothing the firmware does in its
+wakes touches it. What did matter was found by measuring each step of a
+wake, not by guessing: the panel clear cost more than WiFi; waiting for
+the panel cost 40 mA, the ESP32 idling at full speed; 80 MHz, the obvious
+first idea, saved 3 %. Light sleep during the wait saved most of it but
+left the board, on some power-ons, in a state that cost more than it
+saved: a reason to test such a change over several starts, and to check
+that the steps it should not affect stay where they were.
+
+For a new board (`docs/port-waveshare-s3-154.md`,
+`docs/port-papercolor.md`): measure the sleep floor first, then decide
+how much firmware work is worth doing. And measure at the temperature the
+display will be used at: e-paper is slower in the cold, and the D67
+switches between two speeds around 20 °C.
+
+## A power measurement with USB connected looks fine
+
+USB powers the board. Every step runs, every marker arrives, and the
+meter reads almost nothing: a run on the bench looked like the best
+result yet until its sleep current showed 0.03 mA instead of 1.38. Check
+the sleep current of every run before believing the rest.
+
 ## A weak USB port passes every test except WiFi
 
 A marginal supply cannot source the radio's power-up inrush. Flashing and the

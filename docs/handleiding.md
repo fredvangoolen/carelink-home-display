@@ -178,6 +178,13 @@ een actuele meting binnenkomt.
   of de gang, op zijn eigen USB-lader. Het moet de wifi goed kunnen ontvangen:
   het scherm *Device & Network* zegt hoe goed (*Signal*: *good* of *fair* is
   in orde).
+- **Zonder lader** werkt het display op zijn eigen batterij: ongeveer 4 tot
+  5 dagen op een volle lading voor een ouder display, ongeveer een week
+  voor een nieuwer (de regel *Board* op *Device & Network* eindigt op `M09`
+  voor het oudere type, `D67` voor het nieuwere). Een zwak wifisignaal of
+  een koude kamer maakt dat korter. Dit zijn eerste cijfers, van een paar
+  displays. Het display meldt *Battery low - charge soon* ruim voordat
+  het leeg is.
 
 ### De schermen
 

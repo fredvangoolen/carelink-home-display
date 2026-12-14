@@ -5,11 +5,15 @@ from the board's schematic, for anyone designing battery-powered firmware
 for this board. This page only assumes the board, the Arduino-ESP32 core and
 the M5Unified library.
 
-> **Status.** One board, supplied at 3.7 V, room temperature. Eight complete
-> runs of a 21-step test sequence on 2026-12-08: five with the RTC's
-> interrupt line released, three with it held low (see "The RTC's interrupt
-> line"). Ranges below are over those runs. Other supply voltages, more
-> boards and other temperatures are still to come.
+> **Status.** One board, supplied at 3.7 V. Eight complete runs of a 21-step
+> test sequence on 2026-12-08: five with the RTC's interrupt line released,
+> three with it held low (see "The RTC's interrupt line"). Ranges below are
+> over those runs. The room temperature was not recorded; the same room
+> read about 14 °C on the following days, and e-paper refreshes are slower
+> in the cold. The board turned out to have the newer of the two panels
+> the Core Ink ships with (GDEW0154D67, see "Measured since"). Later
+> measurements of a real display firmware, at 3.3-4.1 V and at 19-21 °C,
+> are in "Measured since", near the end.
 
 ## In short
 
@@ -36,6 +40,15 @@ the M5Unified library.
   5 minutes.
 - **WiFi draws peaks of 270-340 mA** (1 ms means; the true peaks are
   higher). The supply and its leads have to deliver that.
+- **There are two panels, and they behave differently.** Older boards
+  have a GDEW0154M09, newer ones a GDEW0154D67. On the older one a
+  firmware has to clear the panel on every wake or it ghosts; the newer
+  one needs no clear, but with M5GFX its first refresh after a clear can
+  show nothing at all. The clear decides much of the battery life: a
+  display firmware polling every 5 minutes lasts about 7 days on a D67
+  board without it, against 4-5 days on an M09 board with it.
+- **The floor rises as the battery empties**: 2.1 mA at 3.3 V against
+  1.37 mA at 3.7 V (the boost converter at a lower input).
 
 ## How the board is powered
 
@@ -261,9 +274,12 @@ fetch 3.8 kB, refresh the panel once in fast mode, deep-sleep again:
   24 mAh a day: 66 mAh in total, about 6 days. Many applications do this;
   it is the most expensive single item. Initialise the display without
   clearing it, and refresh in fast mode where the ghosting is acceptable.
+  Whether that is possible depends on the panel ("Measured since"): the
+  older M09 ghosts without the clear.
 - **Light-sleep while the panel refreshes.** The ESP32 waiting at 240 MHz is
   most of a refresh's cost; at 80 MHz it is 9 mA less, and in light sleep
-  (2.9 mA) almost nothing. Not measured here.
+  (2.9 mA) almost nothing. Measured later in a real firmware: it works,
+  with a caveat ("Measured since").
 
 **Switching off instead of deep sleep.** Between wakes the board then draws
 about 1 µA instead of 1.37 mA. In exchange, every wake pays a switch-off
@@ -287,6 +303,75 @@ not wait for the display, would save most of its 92 mC.
   not measured.)
 - **Half the floor is fixed by the board.** Larger feedback and divider
   resistors would lower it; that is a hardware change.
+
+## Measured since (2026-12-09 to 12-13)
+
+The same board, now running a real display firmware (wake every 5 minutes,
+join WiFi, fetch two small JSON documents, redraw, deep sleep) built with
+step markers on the same two pins, one-hour runs, three or more per
+configuration. Only the conclusions are here; the figures behind them are
+with the runs.
+
+**The two panels.** M5GFX reads the panel's ID at start-up and picks a
+driver: `Panel_GDEW0154M09` for the older panel, `Panel_GDEW0154D67`
+(Solomon SSD1681) for the newer. Nothing on the outside tells them apart;
+a firmware can log which driver M5GFX chose. What differs:
+
+| | GDEW0154M09 (older) | GDEW0154D67 (newer) |
+|---|---|---|
+| clear on every wake | needed: without it the panel ghosts at once | not needed: no ghosting seen without it |
+| refresh after a clear (M5GFX 0.2.28) | as expected | the D67 driver sends the panel's update command only on a mode change, so a quality refresh straight after a quality clear shows nothing, and a first quality refresh without a clear goes black; a first refresh in `epd_fast` works |
+| busy line | low while busy | high while busy |
+| temperature | slower in the cold | two speeds: `M5.begin()` took 1.34 s at 20-21 °C and 2.54 s at 19 °C, nothing in between, the same on every wake of a run (probably a temperature band in the panel's waveform; not proven) |
+
+**What a wake costs** on the D67 board without a clear, at 3.7 V and
+20-21 °C: 220-300 mC (about 375 mC at 19 °C); deep sleep is then about
+60 % of all the energy, and the day comes to 50-56 mAh, 7-7.7 days on
+390 mAh. The same firmware with a clear on every wake, on the same board
+at about 14 °C: 633 mC a wake, the clear alone 350 mC, 82 mAh a day,
+4.8 days. An M09 board, which needs the clear, has not been measured
+with the PPK2; two of them ran down on battery in 3.9 and 5.25 days.
+
+**At a weak WiFi signal** (-82 dBm) the join and fetch alone moved a
+one-hour run between 50 and 57 mAh a day. Compare firmware variants step
+by step, not by the day.
+
+**80 MHz while waiting for the panel**: about 11 mA less during the
+waits, 19 mC a wake, about 1.5 mAh a day (3 %); WiFi no slower. Small.
+
+**Light sleep while waiting for the panel** (a FreeRTOS idle hook that
+enters light sleep while the panel reports busy, woken by the busy line
+changing level, with a 2 s timer as a safety net): `M5.begin()`'s wait
+fell from 62 to 17 mC (from about 122 to 23 mC at 19 °C), the busy line
+ended every light sleep, and the panel stayed clean. In the draw it gained
+nothing: the wake-ups stretched it from 0.55 to 1.02 s. But in 3 of 5
+one-hour runs the board started in a state in which everything with the
+CPU or radio fully on drew 30-50 % more (boot 88-96 mA instead of about
+66, WiFi peaks about 320 instead of 185 mA), from the first wake on and for
+the whole run, which cost more than the light sleep saved. None of 9 runs
+of the same firmware without the hook showed it. The cause was not found;
+the supply, the wiring and the PPK2's calibration were ruled out. Test
+anything like this over several power-ons before relying on it.
+
+**At low battery.** At 3.3 V the deep-sleep floor is 2.1 mA. A firmware
+that reads the battery before starting the radio, and switches the board
+off (latch released, no RTC alarm) below a threshold, leaves it drawing
+0.8-0.9 µA until a charger or the power button starts it again: checked
+three times. Two boards ran down on battery polled for the last time at
+3.05 and 3.14 V; the cell is flat around 3.6-3.8 V for days and then
+falls fast, so a threshold around 3.4 V loses little running time. Find
+the threshold for another board by logging a run-down rather than copying
+this one.
+
+**Switched off between polls** instead of deep sleep, the same firmware
+restarted by the BM8563's countdown timer (state kept in NVS): 1.0 µA
+while off, and a timer start, cold boot included, of about 220-230 mC,
+no more than a wake from deep sleep. Two starts, measured coarsely (2 s
+means): about 19 mAh a day, roughly three weeks on 390 mAh. The side
+switch can then no longer wake the board, only the power button. Mind
+the timer: above 255 s it counts whole minutes, and the first one ends
+at the chip's next minute tick, so a 300 s countdown started the board
+up to a minute early.
 
 ## Measuring it yourself
 
@@ -339,14 +424,30 @@ Pitfalls, all met in practice:
    read.
 7. **Keep the supply leads short and twisted** (under 15 cm). WiFi's inrush
    otherwise drops the voltage at the board.
+8. **A run with USB still connected looks fine** until you look at the
+   numbers: the board runs, the markers come, and the PPK2 reads almost
+   nothing (about 0.03 mA in deep sleep). Check the sleep current of every
+   run.
+9. **Check the steps your change should not affect.** A boot step or a
+   WiFi peak that moves is a warning that something else changed; that is
+   how the light-sleep state above was found. Repeat the plain build as
+   a control under the same conditions.
+10. **Write the room temperature down with every run.** On e-paper it
+    changes the refresh time, and on the D67 it moves the panel between
+    two speeds.
+11. **Use the PPK2's fixed device name** (`/dev/serial/by-id/...` on
+    Linux), not a numbered port: those change when the Core Ink's USB is
+    plugged in or out. A loose USB connector on the PPK2 made it drop off
+    mid-run; the capture then stops with an I/O error.
 
 ## Not measured yet
 
-- The cost of a cold boot from the off state.
 - Where the 2.15 s of `M5.Power.timerSleep()` go, and a faster switch-off.
 - Why the first refresh in a waveform mode takes longer.
-- Light sleep or a lower CPU clock while waiting for the panel.
+- The state in which the board drew 30-50 % more after a power-on, with
+  light sleep in the firmware.
+- A board with the older M09 panel, with its clear, at room temperature.
 - The split of the unexplained ~0.7 mA of the floor between the converters
   and the rest.
 - Other supply voltages (4.1 V, 3.4 V, and down to where WiFi and the panel
-  fail), more boards, other temperatures.
+  fail), more boards, a controlled range of temperatures.

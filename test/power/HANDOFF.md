@@ -128,7 +128,12 @@ cause unknown).
   sleep in `M5.begin()` only.
 - **An M09 board on 0.16** (with the clear) at room temperature, for the
   figures of the displays in service: T-F0 was 0.13 at 14 C.
-- Cold-boot cost from the off state (decides the board-off option).
+- Board off between polls: tried 2026-12-14 with a test build (reverted,
+  not committed) on the lab board, 15 minutes on the PPK2 at 3.7 V: off
+  1.0 uA, two timer starts of ~220-230 mC (4-6 s), so about 19 mAh a
+  day. The BM8563 timer started it up to a minute early (minute counting
+  above 255 s, first minute ends at the chip's tick). Not taken: the user
+  judged 0.16's battery life enough (power work closed 2026-12-14).
 - T-2 (4.1 V and 3.4 V, x3 each) and T-V (3.3 down to 3.0 V, one step
   at a time).
 - Still unexplained: the first refresh in a mode being slower; the

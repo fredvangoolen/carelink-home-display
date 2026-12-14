@@ -168,6 +168,12 @@ it a good spot, and check that a current reading arrives.
   hallway, on its own USB charger. It must be within good reach of your WiFi:
   the *Device & Network* screen says how good (*Signal*: *good* or *fair* is
   fine).
+- **Off its charger** the display runs on its own battery: roughly 4 to 5
+  days on a full charge for an older display, about a week for a newer one
+  (the *Board* row on *Device & Network* ends in `M09` for the older type,
+  `D67` for the newer). A weak WiFi signal or a cold room shortens that.
+  These are first figures, from a few boards. The display says *Battery
+  low - charge soon* well before it runs out.
 
 ### The screens
 
