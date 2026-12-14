@@ -965,7 +965,7 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
   else if (s.rssi >= -75) snprintf(signal, sizeof(signal), "%d dBm fair", s.rssi);
   else                    snprintf(signal, sizeof(signal), "%d dBm weak", s.rssi);
 
-  char port[8], board[24], version[32];
+  char port[8], board[24], version[16];
   snprintf(port, sizeof(port), "%u", c.proxyport);
   // The board's id for an inventory: the last three bytes of the WiFi MAC,
   // as the router names it (esp32-XXXXXX), and which panel it has (the
@@ -975,12 +975,7 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
     snprintf(board, sizeof(board), "%02X%02X%02X %s", m[3], m[4], m[5], panel_type);
   else
     snprintf(board, sizeof(board), "-- %s", panel_type);
-  // This firmware's version and the gateway's (the proxy sends it since
-  // gateway 1.1), one row: an eleventh would not fit.
-  if (s.gateway[0])
-    snprintf(version, sizeof(version), "%s, gateway %s", VERSION_SHOWN, s.gateway);
-  else
-    snprintf(version, sizeof(version), "%s", VERSION_SHOWN);
+  snprintf(version, sizeof(version), "%s", VERSION_SHOWN);
   String runtime = fmt_runtime(session_start);
 
   // Battery first: the only line that changes on its own and the only one
@@ -1085,11 +1080,17 @@ static void draw_debug_screen(LovyanGFX &g, const State &s, const Config &c,
     {"Brownout/crash", resets},
     {"Awake",       awake},
     {"Batt mV",     mv},
+    // The proxy's version, from its last answer (sent since gateway 1.1).
+    {"Gateway",     s.gateway[0] ? s.gateway : "--"},
   };
   int lh = font_height(g, FONT_LABEL);
+  const int n = sizeof(rows) / sizeof(rows[0]);
+  int gap = 5;
+  if (y + n * lh + (n - 1) * gap > PANEL_H - 2)
+    gap = max(0, (PANEL_H - 2 - y - n * lh) / (n - 1));
   for (auto &r : rows) {
     draw_kv_row(g, y, r.label, FONT_LABEL, r.value, FONT_LABEL, COLOR_BLACK);
-    y += lh + 5;
+    y += lh + gap;
   }
 }
 

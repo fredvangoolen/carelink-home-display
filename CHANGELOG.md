@@ -15,6 +15,10 @@ the live page is part of the gateway.
 
 ## Display firmware
 
+### 0.20 — 2026-12-14
+- The gateway's version moved to the *Debug* screen (last row, under the
+  battery voltage); *Device & Network* shows the display's version only.
+
 ### 0.19 — 2026-12-14
 - *Device & Network*: the Version row also shows the gateway's version
   ("0.19, gateway 1.1"); only the firmware's with a gateway before 1.1.
