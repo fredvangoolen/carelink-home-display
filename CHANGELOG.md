@@ -73,6 +73,11 @@ proxy's status page (`http://<pi>:8081/`) and at the end of
 
 ## Gateway (Pi)
 
+### 1.0 — 2026-12-14
+- Stable: in daily use in two homes for weeks without a fix. Same
+  features as 0.8; from now on the version shows on the status page and
+  at the end of `provision.sh`.
+
 ### 0.8 — 2026-12-06
 - The display's battery voltage and firmware version in the proxy's log.
 

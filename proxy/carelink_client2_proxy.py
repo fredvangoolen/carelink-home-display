@@ -75,7 +75,7 @@ import html
 # The gateway's version: the whole Pi side (proxy/ and appliance/), one
 # number, in CHANGELOG.md. Raise it with any change a household would
 # notice. (Upstream's carelink_client2_proxy was 1.3 when this forked.)
-VERSION = "0.8"
+VERSION = "1.0"
 
 # Logging config
 FORMAT = '[%(asctime)s:%(levelname)s] %(message)s'
