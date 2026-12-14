@@ -139,11 +139,12 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      actions: read     # to see the uploaded artifact listed
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
@@ -154,5 +155,26 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      # deploy-pages looks the artifact up at once, and a freshly uploaded one
+      # can take seconds to be listed: it then fails with "No artifacts named
+      # github-pages" (v0.19, v0.20). Wait until the run lists it, and give the
+      # deploy a second try if it still misses.
+      - name: Wait until the Pages artifact is listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 30); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" -q '.total_count' || echo 0)
+            [ "${n:-0}" -ge 1 ] && { echo "listed after ${i} check(s)"; exit 0; }
+            sleep 2
+          done
+          echo "github-pages artifact not listed after 60 s; trying the deploy anyway"
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Second try after a short wait
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 20
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
