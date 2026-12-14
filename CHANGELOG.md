@@ -9,7 +9,9 @@ see whether an upgrade is worth it. Flash a release from the browser:
 `appliance/provision.sh` (see [appliance/README.md](appliance/README.md)).
 The Pi side has its own version number, shown at the bottom of the
 proxy's status page (`http://<pi>:8081/`) and at the end of
-`provision.sh`; its changes are listed at the end.
+`provision.sh`; its changes are listed after the display's. The desktop
+app (`desktop/`) has a version of its own too, under *Monitor → About*;
+the live page is part of the gateway.
 
 ## Display firmware
 
@@ -73,6 +75,11 @@ proxy's status page (`http://<pi>:8081/`) and at the end of
 
 ## Gateway (Pi)
 
+### 1.1 — 2026-12-14
+- Every answer carries the gateway's version (`X-Gateway-Version`); the
+  live page shows it at the bottom, the desktop app under *About* and
+  *Show proxy answer*.
+
 ### 1.0 — 2026-12-14
 - Stable: in daily use in two homes for weeks without a fix. Same
   features as 0.8; from now on the version shows on the status page and
@@ -108,3 +115,27 @@ proxy's status page (`http://<pi>:8081/`) and at the end of
 ### 0.1 — 2026-11-15
 - First release: the proxy, browser token renewal, the setup and travel
   hotspots.
+
+## Desktop app
+
+### 1.5 — 2026-12-14
+- The gateway's version under *About* and in *Show proxy answer*.
+
+### 1.4 — 2026-12-02
+- An alarm cleared on the pump drops after one poll.
+- Meals, boluses, corrections and basal in lanes over and under the chart.
+
+### 1.3 — 2026-11-29
+- The alarm log behind a red *Alarms* button.
+
+### 1.2 — 2026-11-25
+- A 12-hour trend, the default view; "3 h | 12 h" toggles.
+
+### 1.1 — 2026-11-21
+- The 3-hour trend chart.
+- The display's message rules: *Pump suspended*, "No sensor data since",
+  24-hour statistics only when they add up.
+- A Linux launcher for the applications menu.
+
+### 1.0 — 2026-11-16
+- First release: the display's main screen in a window, with sound.

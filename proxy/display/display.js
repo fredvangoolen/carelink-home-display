@@ -66,6 +66,7 @@ const $ = (id) => document.getElementById(id);
 const model = {
   state: null, link: LINK.OK, failStreak: 0, skew: 0, lastGoodSg: 0, lastGoodAt: 0,
   lastPoll: null, answer: "-", raw: "", trend: null, lastGoodStats: null,
+  gateway: "",      // X-Gateway-Version of the last answer; "" = none yet
   events: null,     // [{t: epoch, type, amount}] from /carelink/events; null = proxy without it
   alarmSeen: null,  // notificationKey() of the lastAlarm an earlier poll carried
   trendHours: 12,   // the chart's window, 3 or 12; every page load starts at 12 (the display at 3)
@@ -292,6 +293,7 @@ async function pollOnce() {
     const date = Date.parse(r.headers.get("Date") || "");
     if (!isNaN(date)) model.skew = date / 1000 - Date.now() / 1000;
     model.answer = "HTTP " + r.status + ", " + raw.length + " bytes";
+    model.gateway = r.headers.get("X-Gateway-Version") || "older than 1.1";
   }
   if (!r || !r.ok) {
     // One missed poll is a hiccup; the age of the last reading keeps counting.
@@ -446,6 +448,7 @@ function draw() {
   const la = s && s.lastAlarm;
   setText("d-alarm", la ? (la.faultId + " " + faultText(String(la.faultId)) + ", " + la.type + ", " + la.dateTime) : "-");
   setText("d-link", LINK_NAME[model.link]);
+  setText("gateway", model.gateway ? "Gateway " + model.gateway : "");
   const tr = model.trend;
   setText("d-trend", tr ? tr.sg.filter((v) => v).length + " readings in " + (tr.long ? 12 : 3) +
           " h, newest " + hhmm(tr.end) : "none");

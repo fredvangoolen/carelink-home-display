@@ -54,7 +54,9 @@ import wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from faults import FAULT_MAP, FAULT_TEXT, LOW_GLUCOSE_IDS, HIGH_GLUCOSE_IDS  # noqa: E402
 
-VERSION = "1.0"
+# The desktop app's version, in CHANGELOG.md; raise it with any change a
+# user would notice. Tagged desktop-v<VERSION>.
+VERSION = "1.5"
 
 # ----------------------------------------------------------------- settings
 
@@ -164,7 +166,8 @@ def normalise_proxy(text):
 # -------------------------------------------------------------------- fetch
 
 class Reply:
-    def __init__(self, status=0, body=b"", server_epoch=None, error=""):
+    def __init__(self, status=0, body=b"", server_epoch=None, error="", gateway=""):
+        self.gateway = gateway     # X-Gateway-Version; "" from a proxy before 1.1
         self.status = status
         self.body = body
         self.server_epoch = server_epoch
@@ -177,6 +180,7 @@ def http_get(proxy, path):
         with urllib.request.urlopen(url, timeout=TIMEOUT_S) as r:
             body = r.read()
             date = r.headers.get("Date")
+            gateway = r.headers.get("X-Gateway-Version", "")
             status = r.status
     except urllib.error.HTTPError as e:
         return Reply(status=e.code, error="HTTP %d" % e.code)
@@ -188,7 +192,14 @@ def http_get(proxy, path):
             server_epoch = email.utils.parsedate_to_datetime(date).timestamp()
         except (TypeError, ValueError):
             pass
-    return Reply(status=status, body=body, server_epoch=server_epoch)
+    return Reply(status=status, body=body, server_epoch=server_epoch, gateway=gateway)
+
+
+def gateway_text(v):
+    """The proxy's version for people: None = no answer yet."""
+    if v is None:
+        return "not reached yet"
+    return v or "older than 1.1"
 
 
 def proxy_wants_login(proxy):
@@ -500,6 +511,7 @@ class Model:
         self.last_poll = None     # local time of the last poll, for the status line
         self.raw = ""
         self.reply = None
+        self.gateway = None        # the proxy's version, from its last answer; "" = before 1.1
         self.trend = None          # last good /carelink/trend, kept across a failed fetch
         self.events = None         # /carelink/events as parse_events(); None = proxy without it
         self.last_good_stats = None  # last 24-h stats that added up to 100
@@ -513,6 +525,8 @@ class Model:
     def apply(self, link, state, reply, raw, trend=None, events=None):
         self.last_poll = time.time()
         self.reply = reply
+        if reply.status:
+            self.gateway = reply.gateway
         if reply.server_epoch:
             self.skew = reply.server_epoch - time.time()
         if link == LINK_NO_PROXY:
@@ -917,8 +931,8 @@ class Window:
         t = tk.Text(w, width=90, height=32, font=("Courier", 10))
         t.pack(fill="both", expand=True)
         m = self.model
-        head = "proxy %s, last poll %s, %s\n\n" % (
-            self.args.file or self.cfg.get("proxy"),
+        head = "proxy %s (gateway %s), last poll %s, %s\n\n" % (
+            self.args.file or self.cfg.get("proxy"), gateway_text(m.gateway),
             time.strftime("%H:%M:%S", time.localtime(m.last_poll)) if m.last_poll else "-",
             ("status %d" % m.reply.status if m.reply and m.reply.status else
              "error: %s" % (m.reply.error if m.reply else "-")))
@@ -932,10 +946,11 @@ class Window:
     def _about(self):
         from tkinter import messagebox
         messagebox.showinfo(
-            "About", "CareLink desktop monitor %s\n\nProxy: %s\nSound: %s\nSettings: %s\n\n"
+            "About", "CareLink desktop monitor %s\n\nProxy: %s\nGateway: %s\nSound: %s\nSettings: %s\n\n"
             "A backup for the display, not a medical device. Keep this window "
             "open and the computer awake; a sleeping computer shows nothing."
-            % (VERSION, self.args.file or self.cfg.get("proxy"), self.sound.describe(), config_path()),
+            % (VERSION, self.args.file or self.cfg.get("proxy"), gateway_text(self.model.gateway),
+               self.sound.describe(), config_path()),
             parent=self.root)
 
     # -- polling, off the Tk thread: a slow proxy must never block the window

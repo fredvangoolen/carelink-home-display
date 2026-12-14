@@ -75,7 +75,7 @@ import html
 # The gateway's version: the whole Pi side (proxy/ and appliance/), one
 # number, in CHANGELOG.md. Raise it with any change a household would
 # notice. (Upstream's carelink_client2_proxy was 1.3 when this forked.)
-VERSION = "1.0"
+VERSION = "1.1"
 
 # Logging config
 FORMAT = '[%(asctime)s:%(levelname)s] %(message)s'
@@ -605,6 +605,9 @@ class MyServer(BaseHTTPRequestHandler):
       # them at all.
       self.send_response(status_code)
       self.send_header("Content-type", content_type)
+      # On every answer, so the desktop app and the page can show which
+      # gateway they talk to without a change to any JSON shape.
+      self.send_header("X-Gateway-Version", VERSION)
       for name, value in (headers or {}).items():
          self.send_header(name, value)
       self.end_headers()

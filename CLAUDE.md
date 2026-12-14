@@ -74,6 +74,8 @@ JSON shape is a breaking change for the other side — change both or neither.
   display's requests and heap stay as they were.
 - `GET /carelink/fallback` — `{"ssid": ..., "psk": ...}` for the Pi's travel
   hotspot, or 404. The display stores it in WiFi slot 2.
+- Every answer carries `X-Gateway-Version: <VERSION>` (none before
+  gateway 1.1); the desktop and the page show it, the firmware ignores it.
 
 Three frontends read `nohistory` — the firmware, `desktop/minimed_desktop.py`
 and `proxy/display/display.js` — and must apply the same rules: reading age
@@ -225,7 +227,9 @@ ArduinoJson): the ones it was measured on, so change them deliberately. A tag
 on a mismatch) makes a GitHub release and updates the browser flasher
 (`docs/flasher/`).
 
-Both halves are versioned in `CHANGELOG.md`: the firmware by
-`VERSION_STR`, the Pi side (proxy and appliance together, "gateway") by
-`VERSION` in `proxy/carelink_client2_proxy.py`. Add the entry before
-tagging; a gateway release is tagged `gateway-v<VERSION>` (no workflow).
+Three version numbers, each in `CHANGELOG.md`: the firmware
+(`VERSION_STR`), the gateway, i.e. proxy, live page and appliance together
+(`VERSION` in `proxy/carelink_client2_proxy.py`), and the desktop app
+(`VERSION` in `desktop/minimed_desktop.py`). Add the entry before tagging;
+gateway and desktop releases are tagged `gateway-v<VERSION>` and
+`desktop-v<VERSION>` (no workflow).
