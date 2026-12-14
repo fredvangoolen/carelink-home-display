@@ -7,8 +7,8 @@ page apply the same rules (CLAUDE.md, "The contract between the two
 halves"), with the differences listed at the end.
 
 For households, [manual.md](manual.md) lists the messages and what to do.
-For support at a distance, [runbook.md](runbook.md), "Reading a fault from a
-distance", maps each message to the link in the chain that broke.
+For support at a distance, [runbook.md](runbook.md), "Reading a fault",
+maps each message to the link in the chain that broke.
 
 ## One strip, one message
 
