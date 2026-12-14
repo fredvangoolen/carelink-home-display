@@ -1,0 +1,82 @@
+# Changelog
+
+What changed in each display firmware release, newest first, so you can
+see whether an upgrade is worth it. Flash a release from the browser:
+[docs/staging-setup.md](docs/staging-setup.md). The version shows on the
+*Device & Network* screen.
+
+**Gateway** marks a feature that also needs an up-to-date Pi: re-run
+`appliance/provision.sh` (see [appliance/README.md](appliance/README.md)).
+The Pi side has no version numbers of its own; its notable changes are
+listed at the end.
+
+## Display firmware
+
+### 0.18 — 2026-12-14
+- *Pump & Sensor*: insulin left as the big number, with "51% of 300 U"
+  under it; the sensor's time left, with the day and time to change it.
+- *Pump & Sensor* and *Glucose, last 24 h*: rows spread over the screen,
+  small print in bold.
+- *Last alarms*: a flick turns a whole page instead of moving one alarm
+  (was 0.17, not released on its own).
+
+### 0.16 — 2026-12-11
+- Newer Core Ink (D67 panel): one flicker a wake instead of two.
+- *Device & Network* shows the board id and the panel type.
+
+### 0.15 — 2026-12-11
+- Newer Core Ink (D67 panel): the screen stayed blank. **Required for
+  these boards.**
+
+### 0.14 — 2026-12-11
+- Below 3.4 V the display draws *Please charge* and switches itself off,
+  instead of running flat mid-redraw.
+- *Battery low - charge soon* under 3.7 V (silent).
+- *Weak WiFi* when a poll fails on a poor signal.
+
+### 0.13 — 2026-12-02
+- An alarm cleared on the pump disappears from the display after one poll.
+  **Gateway.**
+- *Last alarms*: the last 10, text in full, scrolled with the switch.
+
+### 0.12 — 2026-11-29
+- *Last alarms*: a short press on the glucose screen. **Gateway.**
+- The press wakes the display too, not only a flick.
+- Fault codes below 100 are recognised.
+
+### 0.10 and 0.11 — 2026-11-27
+- Debug pages for support: *Last polls*, the WiFi networks set up, the MAC
+  address.
+
+### 0.9 — 2026-11-27
+- A watchdog: a poll that hangs no longer leaves the display stuck; it
+  shows the last data and tries again next time.
+- *No WiFi* and *Update failed* messages.
+- *Please charge* after the battery could not carry the WiFi radio.
+
+### 0.8 — 2026-11-25
+- Trend screen: press the switch in for 12 hours. **Gateway.**
+
+### 0.7 — 2026-11-21
+- "No sensor data since 13:40" instead of a bare *No sensor data*.
+- No old alarm shown over a connection fault.
+
+### 0.2 to 0.6 — 2026-11-20
+- The trend screen: the last 3 hours, a scale that follows the readings,
+  a line at 100. **Gateway.**
+- *Pump suspended* before *No sensor data*.
+- 24-hour statistics shown only when they add up.
+
+### 0.1 — 2026-11-15
+- First release of this firmware.
+
+## Gateway (Pi)
+
+- 2026-12-03: an optional history store on the Pi (`HISTORY=1`).
+- 2026-12-02: alarms cleared on the pump flagged; meals, boluses,
+  corrections and basal on the desktop's and the live page's charts.
+- 2026-11-29: an alarm log, so *Last alarms* has 10 entries (CareLink
+  keeps only a few); the alarms on the desktop and the live page.
+- 2026-11-25: the 12-hour trend.
+- 2026-11-22: a reading CareLink hid behind "no data" is shown again.
+- 2026-11-20: the 3-hour trend; the live page `/display`.

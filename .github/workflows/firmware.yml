@@ -131,7 +131,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" out/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Firmware ${{ needs.build.outputs.version }}" \
-            --notes "Core Ink firmware ${{ needs.build.outputs.version }}, built with esp32 core $ESP32_CORE, M5Unified $M5UNIFIED, M5GFX $M5GFX, ArduinoJson $ARDUINOJSON. How to flash it: docs/staging-setup.md."
+            --notes "Core Ink firmware ${{ needs.build.outputs.version }}, built with esp32 core $ESP32_CORE, M5Unified $M5UNIFIED, M5GFX $M5GFX, ArduinoJson $ARDUINOJSON. What changed: CHANGELOG.md. How to flash it: docs/staging-setup.md."
 
   flasher:
     # GitHub Pages; needs a public repository with Pages set to "GitHub Actions".

@@ -125,6 +125,8 @@ only needed to change it:
 - [docs/manual.md](docs/manual.md) — **the user guide**: what the set does
   and what a household needs, what preparing it takes, and the display's
   screens and messages. In Dutch: [docs/handleiding.md](docs/handleiding.md).
+- [CHANGELOG.md](CHANGELOG.md) — what each display release changed, to
+  decide whether an upgrade is worth it.
 - One-page handout for an event or a first conversation, as an A4 PDF:
   [English](docs/handout/carelink-handout-en.pdf),
   [Dutch](docs/handout/carelink-handout-nl.pdf).
