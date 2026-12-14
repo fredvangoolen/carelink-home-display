@@ -1,14 +1,9 @@
+<p align="center"><sub><b>OPEN SOURCE · MINIMED 770G / 780G</b></sub></p>
+
 <h1 align="center">CareLink home display</h1>
 
-<p align="center">
-  <b>Your glucose at a glance, as easy as reading the clock.</b><br>
-  An always-on e-paper display for the MiniMed 770G / 780G insulin pump.
-  Open source.
-</p>
-
-<p align="center">
-  <img src="docs/img/coreink-default.jpg" alt="M5Stack Core Ink showing a glucose reading of 96 mg/dL, a steady trend arrow, the battery symbol and 2.1 U active insulin" width="340">
-</p>
+<h3 align="center">Tired of grabbing your phone to keep track of your diabetes?<br>
+Reading your glucose should be as easy as glancing at the clock!</h3>
 
 <p align="center">
   <a href="https://fredvangoolen.github.io/carelink-home-display/"><b>Flash a display from your browser</b></a> ·
@@ -18,75 +13,74 @@
   (<a href="docs/handout/carelink-handout-nl.pdf">NL</a>)
 </p>
 
----
-
-## Tired of grabbing your phone to check your glucose?
+<img src="docs/img/handout-display.svg" alt="The display: an M5Stack Core Ink showing 117 mg/dL with a trend arrow, 1.2 U active insulin, updated 3 minutes ago; the side switch on its right edge" width="210" align="right">
 
 People with diabetes look at their glucose more often than at the clock.
-Imagine having to unlock your phone, open an app and wait for it to connect
-every time you wanted to know the time.
+Imagine that to see the time you first had to unlock your phone, open an
+app, wait for it to connect and then often tap something else as well.
 
 This small box with an e-paper screen is always on, goes anywhere in the
-house and shows at a glance, without touching it, what matters:
+house and shows at a glance, without having to touch it, what matters:
+your **sensor glucose (SG)**, the **trend**, **active insulin** and any
+**pump alarm** (with a beep).
 
-- **the sensor glucose** and its **trend**,
-- **active insulin**,
-- **any pump alarm**, with a beep, repeated every five minutes while it shows.
+**One look and you know where you stand, without a smartphone.**
 
-One look and you know where you stand. It is made for the person wearing
-the pump and for everyone who cares for them: parents, a partner,
-grandparents.
+<br clear="right">
 
-## How it works
+## How the data gets there
 
-```
- pump ──► phone ──► CareLink cloud ◄── gateway ◄── display
-                                    (Raspberry Pi)  (Core Ink, every 5 minutes)
-```
+<p align="center">
+  <img src="docs/img/handout-data-flow.svg" alt="With the patient, wherever they are: the insulin pump sends its readings by Bluetooth to the patient's phone, which sends them to Medtronic's CareLink cloud. In your home: every 5 minutes the gateway, a Raspberry Pi on your home network, fetches them, and the display gets them over your WiFi" width="820">
+</p>
 
-The **gateway**, a Raspberry Pi on your home network, connects securely to
-Medtronic's CareLink cloud through a separate care-partner account and passes
-the data on. The **display** wakes every five minutes, fetches the latest
-reading from the gateway, redraws and goes back to sleep. It never talks to
-Medtronic itself.
+The **gateway** is a small computer (a Raspberry Pi) that is connected to
+your home network and always on. It connects securely to Medtronic's
+CareLink cloud (through a separate CareLink care-partner account) and makes
+the data available to the display. The display never talks to Medtronic
+itself.
 
-**Five screens, one switch.** The main screen shows the essentials. Flick the
-side switch for the trend over 3 or 12 hours, the day's statistics, the
-pump's reservoir, battery and sensor, and the display's own WiFi and battery.
-A short press on the main screen lists the last alarms.
+## Five screens, one button
 
-**On the move.** Gateway and display come along on holiday or to camp: the
+<p align="center">
+  <img src="docs/img/handout-screens.svg" alt="The display's five screens in a row: Glucose, Trend over the last hours, Statistics for 24 hours, Pump (reservoir, battery, sensor), and Device & Network" width="820">
+</p>
+
+The main screen of the **display** shows the essentials at a glance:
+glucose, trend arrow, active insulin and any alarm. The **side switch** on
+the right edge takes you to the extra screens for more detail: flick it
+down for the next screen, up for the previous one. On the main screen,
+press it in briefly to see the last alarms; press again to go back.
+
+The **buzzer** beeps when the pump raises an alarm, and again every five
+minutes while the alarm shows. The battery lasts days on a charge and
+charges over USB-C.
+
+## On the move
+
+The gateway and the display can come along on holiday or to camp. The
 gateway joins the building's WiFi or a phone hotspot and runs its own small
-hotspot, which the display finds by itself ([docs/travel.md](docs/travel.md)).
+hotspot, which the display connects to by itself
+([docs/travel.md](docs/travel.md)).
 
-## What you need
+## What it is not
 
-| Item | Notes |
-|---|---|
-| **M5Stack Core Ink**, the display | both versions are supported (below) |
-| **Raspberry Pi 4**, the gateway | with a microSD card of 16 GB or more and the official power adapter |
-| A network cable and a USB-C charger | the charger for the display: a good one, not a computer's USB port |
-| A CareLink care-partner account | one per gateway |
+- **Not a medical device.** The pump and the patient's phone stay the
+  alarms anyone acts on.
+- **Read-only**: nothing in the home can change anything on the pump.
+- The display never talks to Medtronic; **one gateway holds the one
+  CareLink login**.
+- **For a private network you trust**, such as a household's: the gateway
+  has no login and no encryption on the home network. For a school or
+  another public network, see [docs/public-site.md](docs/public-site.md).
 
-About **120 euro** in all. Everything is open source and designed to be
-built at home.
+## Build your own
 
-### Two versions of the Core Ink
+<img src="docs/img/coreink-default.jpg" alt="The real thing: an M5Stack Core Ink showing 96 mg/dL, a steady trend arrow, the battery symbol and 2.1 U active insulin" width="190" align="right">
 
-The M5Stack Core Ink is sold with one of two e-paper panels. They look the
-same from the outside; both are supported since firmware 0.16.
-
-| | Older boards | Newer boards |
-|---|---|---|
-| Panel | GDEW0154M09 | GDEW0154D67 |
-| Battery, off the charger | about 4-5 days | **about a week** |
-| Each wake | the screen is wiped clean first (a flash, then the reading) | one flicker |
-
-Recently bought boards have had the newer panel. To see which one a display has,
-flick to its *Device & Network* screen: the *Board* row ends in `M09` or
-`D67`. Both say *Battery low - charge soon* well before they run out.
-
-## Get started
+An **M5Stack Core Ink** display and a **Raspberry Pi 4**. Estimated cost
+**120 euro**. Designed to be easy to build yourself, and with cybersecurity
+in mind. Fully open source.
 
 1. **The display**: open the
    **[flasher page](https://fredvangoolen.github.io/carelink-home-display/)**
@@ -103,14 +97,7 @@ Not technical? Start with the **[user guide](docs/manual.md)**
 ([Nederlands](docs/handleiding.md)): what the set does, what a household
 needs, and every screen and message.
 
-## What it is not
-
-- **Not a medical device.** The pump and the patient's phone stay the alarms
-  anyone acts on.
-- **Read-only**: nothing in the home can change anything on the pump.
-- **For a private network you trust**, such as a household's: the gateway has
-  no login and no encryption on the home network. For a school or another
-  public network, see [docs/public-site.md](docs/public-site.md).
+<br clear="right">
 
 ## For developers
 
@@ -118,9 +105,9 @@ Three programs, one project:
 
 | Part | Runs on | Directory | Licence |
 |---|---|---|---|
-| **Display** firmware | M5Stack Core Ink (ESP32, 1.54" e-paper, buzzer) | [`firmware/`](firmware/) | GPL-3.0 |
-| **Proxy**: holds the CareLink login, re-serves the data on port 8081 | Raspberry Pi | [`proxy/`](proxy/) | AGPL-3.0 |
-| **Appliance**: turns a stock Pi into the proxy, with browser-based token renewal and the travel hotspots | Raspberry Pi | [`appliance/`](appliance/) | AGPL-3.0 |
+| **Display** firmware | M5Stack Core Ink (ESP32, 1.54" e-paper, buzzer); both versions of the board, see [its README](firmware/minimed-coreink/README.md#supported-boards-two-versions-of-the-core-ink) | [`firmware/`](firmware/) | GPL-3.0 |
+| **Proxy** (the gateway): holds the CareLink login, re-serves the data on port 8081 | Raspberry Pi | [`proxy/`](proxy/) | AGPL-3.0 |
+| **Appliance**: turns a stock Pi into the gateway, with browser-based token renewal and the travel hotspots | Raspberry Pi | [`appliance/`](appliance/) | AGPL-3.0 |
 | **Desktop**: the main screen in a window, for a caregiver's computer | Windows, macOS, Linux | [`desktop/`](desktop/) | GPL-3.0 |
 
 The display and the proxy share no code, only a few URLs on the proxy:
@@ -161,8 +148,8 @@ only needed to change it:
   school: why the home setup does not belong there, and one Pi serving
   several patients' displays over its own hotspot only.
 - [test/power/](test/power/README.md) — energy measurements on the Core Ink
-  with a Nordic PPK2; the stand-alone write-up
-  [where the power goes](test/power/coreink-power.md) covers both panels.
+  with a Nordic PPK2, and the stand-alone write-up
+  [where the power goes](test/power/coreink-power.md).
 - [docs/lessons.md](docs/lessons.md) — things that cost a day to find out.
 - [docs/testing.md](docs/testing.md) — test builds, what is verified on
   hardware, and what is still untested.
@@ -171,6 +158,9 @@ only needed to change it:
   serves.
 - [`firmware/minimed-coreink/architecture.md`](firmware/minimed-coreink/architecture.md)
   — how the firmware is put together.
+- The drawings on this page come from the handout
+  (`docs/handout/carelink-handout-en.html`), copied out as
+  `docs/img/handout-*.svg`: change them there and copy them again.
 
 </details>
 

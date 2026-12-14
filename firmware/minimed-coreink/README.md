@@ -11,6 +11,27 @@ without touching its settings. Details, and the `esptool` fallback, are in
 
 The rest of this README is for changing the firmware.
 
+## Supported boards: two versions of the Core Ink
+
+The M5Stack Core Ink ships with one of two 1.54" e-paper panels; the
+board, the case and M5Stack's product page are the same. This firmware
+supports both since 0.16 and tells them apart by itself (M5GFX reads the
+panel's id at start-up).
+
+| | Older boards | Newer boards |
+|---|---|---|
+| Panel | GDEW0154M09 | GDEW0154D67 (SSD1681) |
+| Each wake | the panel is cleared first, then drawn (a flash, then the reading): without the clear it ghosts | no clear, one flicker |
+| A wake costs | not measured with the PPK2; the clear is most of it (~350 mC of a 633 mC wake on a D67 board that still cleared, 0.13 at 14 °C) | 220-300 mC (0.16, 20-21 °C) |
+| Battery, off the charger | about 4-5 days (two run-downs, 2026-12-10) | about 7-7.7 days (PPK2, 2026-12-13) |
+| Firmware before 0.16 | works | blank screen (0.15 drew, with two flashes a wake) |
+
+Recently bought boards have had the newer panel. A board says which it
+has: the *Board* row on *Device & Network* ends in `M09` or `D67`, and
+every boot logs `board: id XXXXXX, mac ..., panel M09|D67`. Why the two
+behave differently: "Newer boards: the GDEW0154D67 panel" below; the
+energy figures: "Energy" below and `test/power/coreink-power.md`.
+
 ## About this port
 
 A C++ port of a MicroPython program, `main_m5coreink.py`, and what the Core
