@@ -15,6 +15,12 @@ the live page is part of the gateway.
 
 ## Display firmware
 
+### 0.19 — 2026-12-14
+- *Device & Network*: the Version row also shows the gateway's version
+  ("0.19, gateway 1.1"); only the firmware's with a gateway before 1.1.
+- *Pump & Sensor*: the sensor's change time with the day written out
+  ("change Wednesday 20:30").
+
 ### 0.18 — 2026-12-14
 - *Pump & Sensor*: insulin left as the big number, with "51% of 300 U"
   under it; the sensor's time left, with the day and time to change it.

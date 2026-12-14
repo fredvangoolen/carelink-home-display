@@ -875,8 +875,9 @@ void draw_pump_screen(LovyanGFX &g, const State &s, const Config &c) {
       long mins = s.sensorMinutes >= 0 ? s.sensorMinutes : (long)s.sageHours * 60;
       struct tm at;
       local_tm(s.lastUpdate + (time_t)mins * 60, c.timezone, s.dstDelta, at);
-      static const char *const WDAY[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-      snprintf(sensor_sub, sizeof(sensor_sub), "left, change %s %02d:%02d",
+      static const char *const WDAY[] = {"Sunday", "Monday", "Tuesday", "Wednesday",
+                                         "Thursday", "Friday", "Saturday"};
+      snprintf(sensor_sub, sizeof(sensor_sub), "change %s %02d:%02d",
                WDAY[at.tm_wday], at.tm_hour, at.tm_min);
     }
   }
@@ -964,7 +965,7 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
   else if (s.rssi >= -75) snprintf(signal, sizeof(signal), "%d dBm fair", s.rssi);
   else                    snprintf(signal, sizeof(signal), "%d dBm weak", s.rssi);
 
-  char port[8], board[24], version[16];
+  char port[8], board[24], version[32];
   snprintf(port, sizeof(port), "%u", c.proxyport);
   // The board's id for an inventory: the last three bytes of the WiFi MAC,
   // as the router names it (esp32-XXXXXX), and which panel it has (the
@@ -974,7 +975,12 @@ void draw_info_screen(LovyanGFX &g, const State &s, const Config &c,
     snprintf(board, sizeof(board), "%02X%02X%02X %s", m[3], m[4], m[5], panel_type);
   else
     snprintf(board, sizeof(board), "-- %s", panel_type);
-  snprintf(version, sizeof(version), "V%s", VERSION_SHOWN);
+  // This firmware's version and the gateway's (the proxy sends it since
+  // gateway 1.1), one row: an eleventh would not fit.
+  if (s.gateway[0])
+    snprintf(version, sizeof(version), "%s, gateway %s", VERSION_SHOWN, s.gateway);
+  else
+    snprintf(version, sizeof(version), "%s", VERSION_SHOWN);
   String runtime = fmt_runtime(session_start);
 
   // Battery first: the only line that changes on its own and the only one

@@ -17,7 +17,7 @@ void push_screen(M5Canvas &canvas);
 
 // Shown on the info screen; kept here so both the screen and the sketch
 // agree on one string.
-#define VERSION_STR "0.18"
+#define VERSION_STR "0.19"
 // What the board shows and reports: VERSION_STR, plus "-beta" in any test
 // build (docs/testing.md), so one left on a board is seen on Device &
 // Network and in the proxy's log. VERSION_STR itself stays a plain literal:

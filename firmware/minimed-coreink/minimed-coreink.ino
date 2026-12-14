@@ -332,6 +332,9 @@ static bool proxy_address(const Config &c, bool fresh, bool shown, IPAddress &ip
 
 static bool http_get_at(const Config &c, const IPAddress &ip, const char *path,
                         String &body, int &status, time_t &server_epoch);
+// X-Gateway-Version of the last answer, "" when it had none (a proxy
+// before gateway 1.1). fetch_pump_data() copies it into the state.
+static char reply_gateway[8];
 
 // Connects to the remembered address; if nothing answers there, looks the
 // name up again and tries once more - which is how a proxy that moved to a
@@ -366,6 +369,7 @@ static bool http_get_at(const Config &c, const IPAddress &ip, const char *path,
                         String &body, int &status, time_t &server_epoch) {
   status = 0;
   server_epoch = 0;
+  reply_gateway[0] = '\0';
   WiFiClient client;
   // MILLISECONDS. NetworkClient does not override setTimeout, so this is
   // Stream::setTimeout, whose own header says "maximum milliseconds to wait
@@ -403,6 +407,10 @@ static bool http_get_at(const Config &c, const IPAddress &ip, const char *path,
     if (line.startsWith("Date:") || line.startsWith("date:")) {
       server_epoch = parse_http_date(line.substring(5));
       t_date = millis();
+    } else if (line.length() > 18 && line.substring(0, 18).equalsIgnoreCase("X-Gateway-Version:")) {
+      String v = line.substring(18);
+      v.trim();
+      strlcpy(reply_gateway, v.c_str(), sizeof(reply_gateway));
     }
   }
   body = "";
@@ -800,6 +808,7 @@ static bool fetch_pump_data(const Config &c, State &s, const char *seen_alarm) {
     s.link = LINK_NO_PROXY;
     return false;
   }
+  strlcpy(s.gateway, reply_gateway, sizeof(s.gateway));
 
   // Set the clock BEFORE parsing: alarm handling compares alarm times
   // against now, and on a cold boot this is the first correct clock the
@@ -1466,7 +1475,7 @@ static void arm_toggle_wake() {
 //
 // A plain struct, where MicroPython had to serialise JSON in and out of RTC
 // memory and re-hydrate it - about 120 lines that simply do not exist here.
-#define RTC_MAGIC 0x4D4D031Au   // bump when the layout changes (alarm history, view, alarmKey, alarm_top, reservoir size)
+#define RTC_MAGIC 0x4D4D031Bu   // bump when the layout changes (alarm history, view, alarmKey, alarm_top, reservoir size, gateway)
 
 struct RtcState {
   uint32_t magic;
