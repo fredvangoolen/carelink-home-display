@@ -192,7 +192,7 @@ while the display is asleep.
 | **Glucose** | the latest reading, the trend arrow, active insulin, and how long ago the reading was taken. Alarms from the pump show here, with a beep. A short press shows *Last alarms*, the last 10 alarms and alerts with their time (flick to turn the page, press to go back); it says *The proxy sends no alarm history* if the gateway has not been updated |
 | **Trend** | the last 3 hours as a line (press the switch in for 12 hours, with the hours labelled every three), with dashed lines at 70 and 180, a dotted line at 100 (the pump's target), and the hours along the bottom. On the display, the zones below 70 and above 180 are dotted; the clear band between them is in range. The scale stretches to fit the readings; a number at the top right shows how high it goes when a peak passes 200. The dot is the latest reading; a line that stops short of the right edge means no readings came in since |
 | **Statistics** | the last 24 hours: time in range, above, below, and the average |
-| **Pump** | reservoir, pump battery, and sensor age |
+| **Pump** | insulin left in the reservoir (and how full it is), the time left on the sensor and when to change it, and the pump battery |
 | **Device & Network** | the WiFi it uses and how good the signal is, and the display's own battery. Your helper may ask you to read this one out. A short press of the switch here shows a *Debug* screen for your helper (the WiFi networks it is set up for, its MAC address, counts), a second one *Last polls* (time, network and result of the last 8), a third brings you back; a flick also leaves |
 
 At the next reading, within five minutes, the display returns to *Glucose* by

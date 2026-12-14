@@ -104,7 +104,9 @@ struct State {
   int batteryPct;
   float reservoirUnits;
   int reservoirPct;
-  int sageHours;             // 255 = the pump's "no sensor yet" sentinel
+  int reservoirSize;         // reservoirAmount, units when full; -1 = not sent
+  int sageHours;             // time LEFT on the sensor; 255 = "no sensor yet"
+  int sensorMinutes;         // the same in minutes; -1 = not sent
   char sensorState[32];
   char patient[32];
   time_t lastUpdate;         // epoch UTC of the reading itself
@@ -188,7 +190,9 @@ inline void state_init(State &s) {
   s.batteryPct = -1;
   s.reservoirUnits = -1.0f;
   s.reservoirPct = -1;
+  s.reservoirSize = -1;
   s.sageHours = 255;
+  s.sensorMinutes = -1;
   s.timeInRange = s.aboveHyper = s.belowHypo = s.averageSG = -1;
   s.link = LINK_OK;
   s.battState = -1;

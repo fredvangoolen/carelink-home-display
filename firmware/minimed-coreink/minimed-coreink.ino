@@ -853,7 +853,9 @@ static bool fetch_pump_data(const Config &c, State &s, const char *seen_alarm) {
     s.batteryPct     = doc["pumpBatteryLevelPercent"] | -1;
     s.reservoirUnits = doc["reservoirRemainingUnits"] | -1.0f;
     s.reservoirPct   = doc["reservoirLevelPercent"]   | -1;
+    s.reservoirSize  = doc["reservoirAmount"]         | -1;
     s.sageHours      = doc["sensorDurationHours"]     | 255;
+    s.sensorMinutes  = doc["sensorDurationMinutes"]   | -1;
     strlcpy(s.sensorState, doc["sensorState"] | "", sizeof(s.sensorState));
     s.activeInsulin  = doc["activeInsulin"]["amount"] | -1.0f;
     const char *trend = doc["lastSGTrend"] | "NONE";
@@ -1464,7 +1466,7 @@ static void arm_toggle_wake() {
 //
 // A plain struct, where MicroPython had to serialise JSON in and out of RTC
 // memory and re-hydrate it - about 120 lines that simply do not exist here.
-#define RTC_MAGIC 0x4D4D0319u   // bump when the layout changes (alarm history, view, alarmKey, alarm_top)
+#define RTC_MAGIC 0x4D4D031Au   // bump when the layout changes (alarm history, view, alarmKey, alarm_top, reservoir size)
 
 struct RtcState {
   uint32_t magic;

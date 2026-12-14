@@ -86,7 +86,8 @@ static String fit_text(LovyanGFX &g, const String &text, const lgfx::IFont *font
 static int draw_kv_row(LovyanGFX &g, int y,
                        const char *label, const lgfx::IFont *label_font,
                        const char *value, const lgfx::IFont *value_font,
-                       uint32_t color, uint32_t bg = COLOR_WHITE) {
+                       uint32_t color, uint32_t bg = COLOR_WHITE,
+                       bool bold_label = false) {
   int vh = font_height(g, value_font);
   int lh = font_height(g, label_font);
   int value_w = text_width(g, value, value_font);
@@ -105,7 +106,8 @@ static int draw_kv_row(LovyanGFX &g, int y,
     }
     lab = out + "...";
   }
-  draw_text(g, lab.c_str(), MARGIN, y + (vh - lh), label_font, color, bg);
+  if (bold_label) draw_text_bold(g, lab.c_str(), MARGIN, y + (vh - lh), label_font, color);
+  else            draw_text(g, lab.c_str(), MARGIN, y + (vh - lh), label_font, color, bg);
   return vh;
 }
 
@@ -597,13 +599,21 @@ void draw_stats_screen(LovyanGFX &g, const State &s) {
   g.fillScreen(COLOR_WHITE);
   int y = draw_screen_header(g, "GLUCOSE, LAST 24 H");
 
+  // The room under the header is spread evenly over the gaps between the
+  // bar and the four rows, so the screen fills the panel.
+  const int bar_h = 20;
+  const int vh = font_height(g, FONT_VALUE);
+  const int uh = font_height(g, FONT_UNIT);
+  int gap = (PANEL_H - 2 - y - bar_h - 3 * vh - uh) / 4;
+  if (gap < 4) gap = 4;
+  if (gap > 16) gap = 16;
+
   // A stacked bar makes the split readable without reading any numbers,
   // which is the whole point of a summary screen. With no colour to work
   // with the segments are distinguished by fill: below-target solid black,
   // in-target hatched, above-target open. That ordering is deliberate - low
   // glucose is the dangerous end, so it gets the heaviest ink and is
   // impossible to miss in peripheral vision.
-  int bar_h = 20;
   int bar_w = PANEL_W - 2 * MARGIN;
   int below = s.belowHypo, inrange = s.timeInRange, above = s.aboveHyper;
   if (below >= 0 && inrange >= 0 && above >= 0 && (below + inrange + above) > 0) {
@@ -626,23 +636,22 @@ void draw_stats_screen(LovyanGFX &g, const State &s) {
   } else {
     g.drawRect(MARGIN, y, bar_w, bar_h, COLOR_BLACK);
   }
-  y += bar_h + 8;
+  y += bar_h + gap;
 
   char v[12], label[24];
   pct_txt(inrange, v, sizeof(v));
-  y += draw_kv_row(g, y, "In target", FONT_LABEL, v, FONT_VALUE, COLOR_BLACK) + 4;
+  y += draw_kv_row(g, y, "In target", FONT_LABEL, v, FONT_VALUE, COLOR_BLACK, COLOR_WHITE, true) + gap;
   pct_txt(above, v, sizeof(v));
   snprintf(label, sizeof(label), "Above %d", HYPER_THRESHOLD_MGDL);
-  y += draw_kv_row(g, y, label, FONT_LABEL, v, FONT_VALUE, COLOR_BLACK) + 4;
+  y += draw_kv_row(g, y, label, FONT_LABEL, v, FONT_VALUE, COLOR_BLACK, COLOR_WHITE, true) + gap;
   pct_txt(below, v, sizeof(v));
   snprintf(label, sizeof(label), "Below %d", HYPO_THRESHOLD_MGDL);
-  y += draw_kv_row(g, y, label, FONT_LABEL, v, FONT_VALUE, COLOR_BLACK) + 4;
+  y += draw_kv_row(g, y, label, FONT_LABEL, v, FONT_VALUE, COLOR_BLACK, COLOR_WHITE, true) + gap;
 
   char avg[16];
   if (s.averageSG < 0) snprintf(avg, sizeof(avg), "-- mg/dL");
   else                 snprintf(avg, sizeof(avg), "%d mg/dL", s.averageSG);
-  y += 2;
-  draw_kv_row(g, y, "Average", FONT_LABEL, avg, FONT_UNIT, COLOR_BLACK);
+  draw_kv_row(g, y, "Average", FONT_LABEL, avg, FONT_UNIT, COLOR_BLACK, COLOR_WHITE, true);
 }
 
 // The last 3 hours as a line, the way the CareLink app shows it, cut down to
@@ -840,34 +849,68 @@ void draw_pump_screen(LovyanGFX &g, const State &s, const Config &c) {
   const char *patient = c.patient.length() ? c.patient.c_str()
                       : (s.patient[0] ? s.patient : "--");
 
-  char insulin[24];
-  if (s.reservoirUnits < 0)   snprintf(insulin, sizeof(insulin), "--");
-  else if (s.reservoirPct < 0) snprintf(insulin, sizeof(insulin), "%d U", (int)lroundf(s.reservoirUnits));
-  else snprintf(insulin, sizeof(insulin), "%d U  %d%%",
-                (int)lroundf(s.reservoirUnits), s.reservoirPct);
+  // The big value per row is the one to plan around; a small line under
+  // it says what it is out of, or when it runs out.
+  char insulin[16], insulin_sub[32] = "";
+  if (s.reservoirUnits < 0) snprintf(insulin, sizeof(insulin), "--");
+  else snprintf(insulin, sizeof(insulin), "%d U", (int)lroundf(s.reservoirUnits));
+  if (s.reservoirUnits >= 0 && s.reservoirPct >= 0) {
+    if (s.reservoirSize > 0)
+      snprintf(insulin_sub, sizeof(insulin_sub), "%d%% of %d U", s.reservoirPct, s.reservoirSize);
+    else
+      snprintf(insulin_sub, sizeof(insulin_sub), "%d%% full", s.reservoirPct);
+  }
 
-  // 255 is the pump's "no sensor / not settled yet" sentinel, not a life of
-  // ten and a half days.
-  char sensor[16];
+  // The pump reports the sensor's time LEFT. 255 is its "no sensor / not
+  // settled yet" sentinel, not ten and a half days. The change time counts
+  // from the upload that carried it (lastUpdate), so it stays put between
+  // uploads instead of drifting with the clock.
+  char sensor[16], sensor_sub[32] = "";
   if (s.sageHours >= 255 || s.sageHours < 0) snprintf(sensor, sizeof(sensor), "--");
-  else if (s.sageHours >= 48) snprintf(sensor, sizeof(sensor), "%dd %dh",
-                                       s.sageHours / 24, s.sageHours % 24);
-  else snprintf(sensor, sizeof(sensor), "%d h", s.sageHours);
+  else {
+    if (s.sageHours >= 48) snprintf(sensor, sizeof(sensor), "%dd %dh",
+                                    s.sageHours / 24, s.sageHours % 24);
+    else snprintf(sensor, sizeof(sensor), "%d h", s.sageHours);
+    if (s.lastUpdate > 1600000000) {
+      long mins = s.sensorMinutes >= 0 ? s.sensorMinutes : (long)s.sageHours * 60;
+      struct tm at;
+      local_tm(s.lastUpdate + (time_t)mins * 60, c.timezone, s.dstDelta, at);
+      static const char *const WDAY[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+      snprintf(sensor_sub, sizeof(sensor_sub), "left, change %s %02d:%02d",
+               WDAY[at.tm_wday], at.tm_hour, at.tm_min);
+    }
+  }
 
   char batt[8];
   pct_txt(s.batteryPct, batt, sizeof(batt));
 
-  // Values in the larger font: four rows where the info screen has eight, so
-  // the room is there, and these are numbers read across a room rather than
+  // Values in the larger font: numbers read across a room rather than
   // settings leaned in to check.
-  struct { const char *label; const char *value; } rows[] = {
-    {"Patient",   patient},
-    {"Insulin",   insulin},
-    {"Sensor",    sensor},
-    {"Pump batt", batt},
+  struct { const char *label; const char *value; const char *sub; } rows[] = {
+    {"Patient",   patient, ""},
+    {"Insulin",   insulin, insulin_sub},
+    {"Sensor",    sensor,  sensor_sub},
+    {"Pump batt", batt,    ""},
   };
+  // The room left under the header is spread over the gaps between the
+  // rows, so the screen fills the panel rather than bunching at the top.
+  const int lh = font_height(g, FONT_LABEL);
+  const int vh = font_height(g, FONT_VALUE);
+  const int n = sizeof(rows) / sizeof(rows[0]);
+  int used = 0;
+  for (auto &r : rows) used += vh + (r.sub[0] ? lh : 0);
+  int gap = (PANEL_H - 2 - y - used) / (n - 1);
+  if (gap < 4) gap = 4;
+  if (gap > 14) gap = 14;
   for (auto &r : rows) {
-    y += draw_kv_row(g, y, r.label, FONT_LABEL, r.value, FONT_VALUE, COLOR_BLACK) + 6;
+    y += draw_kv_row(g, y, r.label, FONT_LABEL, r.value, FONT_VALUE, COLOR_BLACK,
+                     COLOR_WHITE, true);
+    if (r.sub[0]) {
+      int w = text_width(g, r.sub, FONT_LABEL) + 1;   // bold: one pixel wider
+      draw_text_bold(g, r.sub, PANEL_W - MARGIN - w, y, FONT_LABEL, COLOR_BLACK);
+      y += lh;
+    }
+    y += gap;
   }
 }
 
