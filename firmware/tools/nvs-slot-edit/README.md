@@ -3,19 +3,12 @@
 Change one WiFi slot on a configured Core Ink without the setup portal and
 without regenerating the NVS image.
 
-**Not the normal route.** To change a display's WiFi, set it up again: on
-*Device & Network* hold the side switch in for 5 seconds, choose *Yes*, scan
-the QR code with a phone and fill in the home WiFi and the proxy. No laptop,
-a few minutes, and plan B (slot 2) fills itself from the proxy. This tool is
-for development and support: a slot whose password nobody has at hand (slot 1
-survives a change to slot 0), a look at what is stored (`dump`), or switching
-a slot back and forth while testing.
-
-The alternatives both cost more. The portal needs the board wiped first and
-every setting retyped. An NVS image made with `nvs_partition_gen.py` and
-flashed at `0x9000` rewrites *every* key, so all WiFi passwords have to be in
-hand, and one can be lost. This edits the `minimed` namespace in place, so
-credentials only move key to key and are never typed, echoed or logged.
+**Not the normal route**: to change a display's WiFi, set it up again
+(*Device & Network*, hold the switch 5 s, *Yes*). This is for development
+and support: a slot whose password nobody has at hand, a look at what is
+stored, or switching a slot while testing. It edits the `minimed`
+namespace in place, so credentials move key to key and are never typed,
+echoed or logged.
 
 ## Use
 
@@ -52,8 +45,7 @@ ssh admin@carelink-<name>.local sudo cat /etc/carelink/travel-ap.psk \
   | python nvs_talk.py COM4 set 2 carelink-travel
 ```
 
-A mistyped SSID, as found at a holiday house where slot 0 said `Seaview12` for
-the network `seaview 12`:
+A mistyped SSID:
 
 ```bash
 python nvs_talk.py COM4 rename 0 "seaview 12"

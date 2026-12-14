@@ -4,7 +4,7 @@
 The PPK2 powers the Core Ink (source mode) through BAT/GND, records current at
 100 kHz together with its logic inputs D0 (MARK_SEG, G25) and D1 (MARK_ID,
 G26), and this script cuts the trace into the probe's steps by those markers.
-See ../SETUP.md for the wiring and ../TESTPLAN.md for the steps.
+See ../README.md for the wiring and the method; the steps are STEPS below.
 
     python3 ppk2_capture.py --voltage 3700            # one run at 3.7 V
     python3 ppk2_capture.py --voltage 3700 --repeat 3 # three runs, back to back
@@ -14,7 +14,7 @@ See ../SETUP.md for the wiring and ../TESTPLAN.md for the steps.
                                                       # the real firmware, an hour
 
 --firmware measures the display firmware built with -DPOWER_MARKERS=1
-(firmware/minimed-coreink, TESTPLAN.md section 8) instead of the probe: its
+(firmware/minimed-coreink) instead of the probe: its
 phase ids 22-28 below, no end marker, the capture stops after --duration-s,
 and the saved trace is binned at 10 ms instead of 1 ms (an hour of 1 ms
 bins does not fit in memory comfortably). The report adds the whole cycle

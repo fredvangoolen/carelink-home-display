@@ -71,8 +71,8 @@ static void assert_power_hold() {
 
 // ------------------------------------------------------- power markers
 //
-// -DPOWER_MARKERS=1, a test build for the bench (test/power/, TESTPLAN.md
-// section 8): marks the firmware's phases on G25 and G26 for a PPK2's logic
+// -DPOWER_MARKERS=1, a test build for the bench (test/power/): marks the
+// firmware's phases on G25 and G26 for a PPK2's logic
 // inputs, with the probe's protocol (the contract with
 // test/power/host/ppk2_capture.py; change both or neither): MARK_ID pulses
 // the phase id (1 ms high, 1 ms low), 5 ms later MARK_SEG rises and stays

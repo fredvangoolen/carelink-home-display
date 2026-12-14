@@ -2,8 +2,8 @@
 // Core Ink, marked on two GPIOs for a Nordic PPK2's logic inputs, so a host
 // script can cut one current trace into labelled segments.
 //
-// See ../TESTPLAN.md for the steps and what each one measures, ../SETUP.md
-// for the wiring, ../host/ppk2_capture.py for the capture and the report.
+// See ../README.md for the wiring and the method, the step table below for
+// the steps, ../host/ppk2_capture.py for the capture and the report.
 //
 // Marker protocol (the contract with the host script; change both or neither):
 //   MARK_SEG (G25)  high for exactly the measured part of a step. Held high
@@ -124,7 +124,7 @@ struct Step {
   const char *name;
 };
 
-// The order is part of the plan (TESTPLAN.md): sleep floors first, while
+// The order matters: sleep floors first, while
 // nothing has warmed up; the power-off step last, since it ends the run.
 // The ULP period of a K_DEEP_SLEEP W_ULP step is in its id's table row below.
 static const Step STEPS[] = {

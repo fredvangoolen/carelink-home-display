@@ -18,7 +18,7 @@ A step that needs the power button waits for it, however long: its time
 counts from the press (the first second over AWAKE_UA). So nobody has to be
 at the bench at a set minute; the script prints when a press is due.
 
-See ../TESTPLAN.md, section 8, "The low-battery path (T-LB)". Run the
+The low-battery test (T-LB, ../README.md). Run the
 display firmware (the release build, or with -DPOWER_MARKERS=1), set up with
 the lab's WiFi and a proxy that answers.
 

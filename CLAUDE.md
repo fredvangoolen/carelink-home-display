@@ -32,7 +32,7 @@ JSON shape is a breaking change for the other side — change both or neither.
   display breaks, look at the real response with `curl`; do not assume.
   One field is not as CareLink sent it: when `lastSG` is a `NO_DATA_FROM_PUMP`
   entry and `sgs` has a real reading at most 10 minutes older, that reading
-  is served as `lastSG` (docs/carelink-api.md, at the end).
+  is served as `lastSG` (docs/carelink-api.md).
   One field is added: `alarmHistory`, the last 10 notifications (from the
   proxy's own log, `alarmlog.json` beside the token: CareLink holds only
   a few), newest first, `[{"faultId": "84", "dateTime": "<local>", "type":
