@@ -1,9 +1,7 @@
 // Screen composition for the Core Ink Arduino port.
 //
-// Ported from draw_screen() and friends in main_m5coreink.py. The layout
-// reasoning lives there and in docs/coreink-micropython-notes.md; this file keeps the
-// same geometry, the same fonts and the same decisions, so the two builds
-// can be compared side by side on identical data.
+// Ported from draw_screen() and friends in the MicroPython build, with the
+// same layout decisions; geometry comes from the font metrics at runtime.
 
 #pragma once
 

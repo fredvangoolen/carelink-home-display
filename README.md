@@ -53,7 +53,8 @@ down for the next screen, up for the previous one. On the main screen,
 press it in briefly to see the last alarms; press again to go back.
 
 The **buzzer** beeps when the pump raises an alarm, and again every five
-minutes while the alarm shows. The battery lasts days on a charge and
+minutes while the alarm shows. The battery lasts **5 to 7 days** on a
+charge, depending on the version of the Core Ink (older or newer), and
 charges over USB-C.
 
 ## On the move

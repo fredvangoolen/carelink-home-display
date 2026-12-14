@@ -1,181 +1,95 @@
 # Architecture
 
-How the Arduino port is put together, and why the entry point is not where an
-Arduino sketch normally has one. For build and flash instructions see
-[README.md](README.md); for the hardware facts both this and the MicroPython
-build depended on, see [the Core Ink hardware notes](../../docs/coreink-micropython-notes.md).
+How the firmware is put together. Build, hardware facts and measurements:
+[README.md](README.md).
 
 ## The entry point
-
-Arduino gives you `setup()` and `loop()`. This port uses neither in the usual
-way.
 
 ```
 reset
   └─ ROM + second-stage bootloader                 ~145 ms
       ├─ early_power_hold()      <- __attribute__((constructor))
-      │      grabs GPIO12 at 1.7 ms of app time
+      │      takes GPIO12, the power latch
       └─ app_main (Arduino core)
-          └─ setup()             <- the entire application, one poll cycle
+          └─ setup()             <- the whole application: one cycle
               └─ esp_deep_sleep()   never returns
-loop()                           <- never runs at all
+loop()                           <- never runs
 ```
 
-**`early_power_hold()` runs before `setup()`**, before `app_main()` even. It
-is a global constructor, which is the earliest hook a sketch can reach, and
-it exists for one job: latch the power rail. The rail is held on by GPIO12,
-and out of reset that pad is an input. Anything later — `M5.begin()`, say —
-and the board switches itself off on battery after a reset, taking the
-self-recovery property with it. Measured 147 ms from a software reset, which
-is inside the rail's coast; verified on battery with a restart loop.
-
-**`setup()` is one poll cycle, not an initialisation routine.** It ends in
-`esp_deep_sleep()`, which does not return, so the next wake re-enters
-`setup()` from the top. `loop()` is empty and unreachable. This mirrors
-`main()` in `main_m5coreink.py`, where `machine.deepsleep()` re-runs the whole
-script: a cycle, not a loop, carrying no in-memory state across a wake by
-design.
+`early_power_hold()` is a global constructor, the earliest hook a sketch
+has: any later and a reset on battery switches the board off. `setup()` is
+one poll cycle and ends in deep sleep, so the next wake starts it again
+from the top. Nothing survives a wake but `RtcState` in RTC memory.
 
 ## The files
 
-| file | lines | contents |
-|---|---|---|
-| `minimed-coreink.ino` | 840 | the sketch: power, config, network, parsing, alarms, toggle, sleep |
-| `screens.cpp` / `.h` | 547 + 61 | all five screens and the drawing helpers |
-| `faults.cpp` / `.h` | 253 + 16 | pump fault code tables, **generated** |
-| `portal.cpp` / `.h` | 673 + 17 | the AP setup portal: network list, test before save |
-| `types.h` | 66 | `Config`, `State`, `state_init()` |
-
-### `minimed-coreink.ino`
-
-Sectioned by banner comments, in the order the cycle uses them:
-
-| section | what |
+| file | contents |
 |---|---|
-| hardware | the GPIO12 power-hold constructor, pad-hold release |
-| timing | poll period, WiFi/HTTP timeouts, the clock-validity epoch |
-| config | `config_read()` from NVS via `Preferences` |
-| http/time | `http_get()`, `parse_http_date()`, `set_clock()` |
-| alarms | `resolve_alarm()` and the local-wall-clock timestamp handling |
-| buzzer | `beep()`, including waiting out its own note |
-| polling | `fetch_pump_data()` — the ArduinoJson parse |
-| display | `compose()`, plus diagnostics behind `DEBUG_ASCII` |
-| toggle | the IRQ latch, `arm_toggle_wake()` (ext1, down), `arm_ulp_wake()` (the ULP watches up and the press in deep sleep), `run_toggle_session()` (a press from sleep acts on the screen showing, with `rtc.view` for its sub-view), the short press on the main screen for the last alarms (`SCREEN_ALARMS`; there a flick scrolls, `rtc.alarm_top`, and only a press leaves), a poll that falls due during the session or within a minute of its end run there without a redraw (`session_poll()`, `run_poll()`), so no wake clears the panel under someone reading it, the short press on the trend screen (3 h / 12 h, session-only, every arrival starts at 3 h), the press-and-hold configuration wipe (`run_wipe_dialog()`), short presses on the info screen for the debug pages (`SCREEN_DEBUG`, then `SCREEN_HISTORY`, outside the rotation; counters and the last 8 polls in `rtc.stats`) |
-| rtc state | the `RtcState` struct in `RTC_NOINIT_ATTR` |
-| fail-safe | `watchdog_arm()`, `watchdog_off()`, `cycle_aborted()`: the budget per wake and which resets count as an aborted cycle |
-| main | `sleep_until()` and `setup()` |
+| `minimed-coreink.ino` | power, config, network, parsing, alarms, the switch, sleep, the watchdog |
+| `screens.cpp` / `.h` | every screen and the drawing helpers; `VERSION_STR` |
+| `faults.cpp` / `.h` | pump fault code tables, **generated data**: extend, do not restructure; then `python3 desktop/gen_faults.py` |
+| `portal.cpp` / `.h` | the setup portal: network list, test before save |
+| `types.h` | `Config`, `State`, `state_init()` |
 
-### `types.h`
+`minimed-coreink.ino` is sectioned by banner comments in the order a cycle
+uses them: hardware, timing, config, http/time (`http_get()`, the `Date`
+header sets the clock), alarms (`resolve_alarm()`, local wall-clock
+timestamps), buzzer, polling (`fetch_pump_data()`), display (`compose()`),
+toggle (`arm_toggle_wake()`, `arm_ulp_wake()`, `run_toggle_session()`, the
+sub-views and the wipe dialog), rtc state, fail-safe (`watchdog_arm()`,
+`watchdog_off()`, `cycle_aborted()`), main (`sleep_until()`, `setup()`).
 
-`State` is deliberately a plain POD with **no default member initialisers**,
-initialised by `state_init()` instead. It lives in RTC memory, and a member
-with an initialiser makes the enclosing struct non-trivially-constructible —
-at which point the compiler emits a dynamic initialiser that runs at startup
-on *every* boot, deep-sleep wakes included, silently wiping it. That bug
-shipped once and reached the panel: the plain fields beside it (`magic`,
-`cycle`, `next_poll`) persisted correctly while the snapshot was cleared on
-every wake, so the secondary screens always drew `--`.
+`State` is a plain struct with **no default member initialisers**: it lives
+in RTC memory, and an initialiser makes the compiler emit a constructor that
+runs on every boot, deep-sleep wakes included, wiping it. That shipped once.
 
-### `screens.cpp`
+Every drawing function takes a `LovyanGFX&`, the base of both the panel and
+the off-screen canvas. Which message the main screen shows, and why:
+[docs/display-messages.md](../../docs/display-messages.md).
 
-Every drawing function takes a `LovyanGFX&`, the common base of both `M5GFX`
-(the panel) and `M5Canvas` (the off-screen sprite). That is the
-statically-typed equivalent of the MicroPython build's `gfx()` indirection,
-and it exists so the composed and direct-to-panel paths cannot drift apart.
+The portal is reached only when the config is incomplete, so someone is
+standing at the board: it blocks without a timeout, and is silent (the
+buzzer is for pump alarms only).
 
-Note the fonts are **not** the ones `main_m5coreink.py` uses. M5GFX reports
-different metrics to C++ than through its MicroPython binding — DejaVu72 is
-50 px there and 75 px here — so layout constants must not be copied between
-the builds. See README.md.
-
-Which message the main screen's bottom strip shows, and why, is written up
-in [docs/display-messages.md](../../docs/display-messages.md).
-
-### `faults.cpp`
-
-Generated from `main_m5coreink.py`'s `faultIdMapping` (137 entries) and
-`faultIdTable` (63), plus the low/high glucose id sets. Hand-transcribing 200
-lines of reverse-engineered pump data is how one entry ends up silently
-wrong, and the two builds must not drift. **Regenerate rather than edit.**
-
-### `portal.cpp`
-
-Only reached when the config is incomplete — which in practice means a device
-that has never been set up, so somebody is standing in front of it. That
-assumption is why it blocks indefinitely rather than timing out, and why it
-is silent despite the board having a buzzer: the buzzer is reserved for pump
-alarms, and chirping for routine setup would train the caregiver to ignore
-it.
-
-A WiFi *failure* deliberately does not come here. That would strand a working
-monitor in setup mode over a transient hiccup.
-
-It runs the radio as AP+STA: the station half scans before the access point
-starts (for the network list) and, on **Test and save**, joins each network
-in range and looks for the proxy while the access point keeps serving. The
-test runs from the serve loop, not inside a request handler, and keeps
-serving between steps, so the result page polls `/result`. Nothing reaches
-NVS until `/save`. See the README's setup section for the user-facing side.
-
-## One cycle, end to end
+## One cycle
 
 ```
 setup()
- |- release pad hold, Serial, pin TZ to UTC
- |- read RTC state -> cold boot? (reset reason + magic) wake cause?
+ |- release pad hold, read RtcState -> cold boot? wake cause?
+ |- BROWNOUT --> Please charge, check every 10 s, before M5.begin(),
+ |               until 3.8 V
  |- watchdog_arm(180 s)
- |- M5.begin(clear_display = true)     <- the anti-ghosting clear, ~1.9 s
- |- config_read()  -> empty? watchdog_off(), run_config_portal(), never returns
+ |- M5.begin(); panel_setup()         <- clear on an M09 only
+ |- config_read() -> empty? watchdog_off(), portal, never returns
  |
- |- TOGGLE WAKE --> watchdog_off(), advance screen, compose() from
- |                  rtc.snap (no network), run_toggle_session()
- |                  -> sleep_until(next_poll)
- |
- |- BROWNOUT --> compose(SCREEN_CHARGE), then every 10 s: read the battery
- |              BEFORE M5.begin(), sleep again below 3.8 V, else poll
- |- ABORTED (watchdog, panic) --> count a failed poll,
- |                  compose() from rtc.snap (no network), sleep 60 s / 300 s
+ |- SWITCH WAKE --> watchdog_off(), redraw from rtc.snap (no network),
+ |                  run_toggle_session() -> sleep_until(next_poll)
+ |- low battery (< 3.4 V at rest)? -> Please charge, switch off
+ |- ABORTED (watchdog, panic) --> redraw from rtc.snap, sleep 60 / 300 s
  |
  `- SCHEDULED POLL
-     |- WiFi connect (~1.2 s), capture the IP while the radio is up
-     |- fetch_pump_data() -> Date header sets the clock, then parse
-     |- radio off (it holds heap the canvas wants)
+     |- WiFi (cached slot, else one scan; plan B if the proxy is silent)
+     |- fetch nohistory and trend12h; radio off
      |- beep() if an alarm is live
      |- rtc.snap = state; next_poll = now + 300
-     |- compose(SCREEN_MAIN, ...)
+     |- draw the main screen
      `- sleep_until(next_poll)
 ```
 
-## Invariants worth keeping
+## Invariants
 
-**The two paths draw from different sources.** The scheduled poll draws from
-freshly fetched state; the toggle path draws from `rtc.snap` in RTC memory.
-Exercising one proves nothing about the other — both bugs found by looking at
-the panel rather than the console lived on the toggle side, while every log
-line looked perfect.
-
-**`sleep_until()` sleeps only until the next poll is due**, clamped to
-5..300 s, so flicking through screens can never push the next reading out.
-The cadence anchors on the fetch, not on the wake, so a slow tail cannot
-shift the schedule.
-
-**Never arm a wake pin that is already low.** ext1 and the ULP watch are level-triggered,
-so arming a held-down pin makes deep sleep return immediately and the board
-spins wake/redraw/sleep until the battery is flat — which is what a switch
-resting off-centre looks like.
-
-**Every wake is bounded, and ends drawn.** The panel is wiped at the start
-of a wake, so a wake that never reaches its draw leaves it blank. The task
-watchdog cuts off a wake that overruns its budget; the reset that follows
-keeps `rtc` (`RTC_NOINIT_ATTR`) and the next boot redraws from `rtc.snap`
-before anything else. `RTC_DATA_ATTR` would not do: it is reloaded from the
-image on every reset that is not a deep-sleep wake. Measured 2026-11-27 on
-hardware, including that the power latch holds through the reset.
-
-**The panel is cleared on every wake.** Not an oversight to optimise away:
-without it the display ghosts until a changed screen cannot be read, and no
-choice of waveform substitutes. It costs ~1.9 s of the 4.28 s cycle.
-
-**The beep waits out its own note.** `tone()` returns immediately, and the
-deep sleep at the end of the cycle would otherwise cut power mid-note — an
-inaudible alarm that looks entirely fine in the logs.
+- **The two paths draw from different sources.** A poll draws fresh state,
+  a switch wake draws `rtc.snap`. Testing one proves nothing about the
+  other; the first two bugs found on the panel were on the switch side
+  while every log line looked right.
+- **`sleep_until()` sleeps only until the next poll is due** (5-300 s), so
+  flicking through screens cannot push a reading out. The cadence anchors
+  on the fetch, not the wake.
+- **Never arm a wake pin that is already low** (README, hardware facts).
+- **Every wake is bounded and ends drawn.** The watchdog cuts off a
+  scheduled wake after 3 minutes; `RtcState` is `RTC_NOINIT_ATTR` so it
+  survives that reset, and the next boot redraws the snapshot before
+  anything else. Anything new that blocks for long calls `watchdog_off()`.
+- **A WiFi failure never opens the portal.**
+- **The beep waits out its own note**: `tone()` returns at once, and deep
+  sleep would cut it off.

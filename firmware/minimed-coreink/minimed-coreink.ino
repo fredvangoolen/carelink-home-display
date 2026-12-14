@@ -6,20 +6,12 @@
 // (https://github.com/ondrej1024/m5-minimed-monitor, GPL-3.0): the fault
 // tables and the poll / configure / setup-hotspot design come from there.
 //
-// A port of main_m5coreink.py. Board-independent logic is duplicated across
-// the two, not shared, and the hardware facts both depend on live in
-// docs/coreink-micropython-notes.md - read that before changing timing, power, panel or
-// wake behaviour. Nothing here is a guess; every constant with a number in
-// it was measured on this board.
-//
-// Feature-complete against main_m5coreink.py: power hold, config, WiFi,
-// fetch, clock, parse, all five screens, the toggle, deep-sleep scheduling,
-// fault codes, the buzzer and the AP setup portal. What remains is phase 6 -
-// an unattended soak against the MicroPython board, then the cutover call.
-//
-// The power-hold gate (see below) is settled: verified on battery that a
-// software reset recovers by itself, so a crash at 3am does not leave a
-// dead monitor.
+// The hardware facts this depends on (the power latch, the panel, the wake
+// sources, the clock) are in README.md, the structure in architecture.md:
+// read them before changing timing, power, panel or wake behaviour. Every
+// constant with a number in it was measured on this board. Comments that
+// mention "the MicroPython build" or main_m5coreink.py are history: this
+// began as a port of that program.
 
 #include <M5Unified.h>
 #include <lgfx/v1/panel/Panel_GDEW0154D67.hpp>
@@ -1769,7 +1761,7 @@ static void sleep_until(time_t next_poll) {
   arm_toggle_wake();
   arm_ulp_wake();
   // Panel down, pads latched, then sleep - the order matters; see
-  // docs/coreink-micropython-notes.md.
+  // README.md, "Hardware facts".
   M5.Display.powerSaveOn();
 #if LIGHT_SLEEP_REFRESH
   ls_arm(false);
