@@ -1,0 +1,14 @@
+{
+ "started": "2026-12-12T11:19:04",
+ "voltage_mV": 3700,
+ "complete": true,
+ "git": "2b03ad3",
+ "port": "/dev/serial/by-id/usb-Nordic_Semiconductor_PPK2_D4E74A676BE9-if01",
+ "python": "3.14.7",
+ "rate_hz": 100000,
+ "note": "T-F0b: POWER_MARKERS=1, 0.16 plain (D67: no clear, first refresh fast), run 4 (replaces run 1, USB-powered first 10 min), desk PC room, morning, wifi rssi -82..-85, proxy no sensor reading",
+ "samples": 36093000,
+ "marker_glitches": 12,
+ "firmware": true,
+ "trace_bin_ms": 10
+}

@@ -1,0 +1,14 @@
+{
+ "started": "2026-12-13T22:49:29",
+ "voltage_mV": 3700,
+ "complete": true,
+ "git": "020bc57",
+ "port": "/dev/serial/by-id/usb-Nordic_Semiconductor_PPK2_D4E74A676BE9-if01",
+ "python": "3.14.7",
+ "rate_hz": 100000,
+ "note": "T-F0b control: POWER_MARKERS=1, 0.16 (board flashed from 2b03ad3), control run 2 after T-F2 runs 1/4/5 showed a per-run offset on high-current steps; desk PC room, wifi rssi -82, proxy has sensor readings",
+ "samples": 36080100,
+ "marker_glitches": 11,
+ "firmware": true,
+ "trace_bin_ms": 10
+}

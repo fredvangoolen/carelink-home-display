@@ -1,0 +1,14 @@
+{
+ "started": "2026-12-11T20:51:01",
+ "voltage_mV": 3700,
+ "complete": true,
+ "git": "2b03ad3",
+ "port": "/dev/ttyACM1",
+ "python": "3.14.7",
+ "rate_hz": 100000,
+ "note": "T-F0b: POWER_MARKERS=1, 0.16 plain (D67: no clear, first refresh fast), run 1, desk PC room, wifi rssi -82..-85, proxy currently no sensor reading",
+ "samples": 36079300,
+ "marker_glitches": 15,
+ "firmware": true,
+ "trace_bin_ms": 10
+}

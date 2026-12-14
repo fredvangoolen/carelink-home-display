@@ -479,6 +479,19 @@ battery voltage through the boost converter: 1.385 mA at 3.7 V, 2.1 mA at
 3.3 V (T-LB). The 4.3 s cycle timed earlier (above) was the outlier; the
 clear alone takes 7 s.
 
+**0.16 on a D67 board** (T-F0b, 2026-12-11 to 12-13, the same marker
+build of 0.16 at 3.7 V, a room at 19-21 C, `test/power/HANDOFF.md`).
+The lab board has the newer panel, which since 0.16 gets no clear, so
+these figures are for D67 boards; an M09 board on 0.16 still clears and
+has not been measured at room temperature. `M5.begin()` takes 1.34 s
+(~62 mC) at 20-21 C and 2.54 s (~122 mC) at 19 C, nothing in between:
+the panel seems to switch waveform near 20 C. The draw is 0.55 s,
+~23 mC. A whole wake is 220-300 mC (~375 mC in the slower band), deep
+sleep 1.38 mA as before, now ~60 % of a cycle: **50-56 mAh a day, 7 to
+7.7 days on 390 mAh** (~62 mAh, 6.3 days, in the slower band). At a
+weak signal (rssi -82) WiFi and fetch alone swing a run by about
+6 mAh a day.
+
 Not an issue here, but worth knowing: an RTC alarm that has fired holds the
 BM8563's `INT` low against two pull-ups, +0.64 mA, until cleared.
 `M5.begin()` clears it by default (`disable_rtc_irq`), and this firmware
@@ -488,8 +501,8 @@ sets no RTC alarm. A design that does (option 5) must clear it.
 |---|---|---|---|
 | 1 | Measure the firmware itself (`POWER_MARKERS` build) | done (T-F0, above); the basis for the rows below | a test build; never left on a board |
 | 2 | No panel clear on every wake | up to ~300 mC a wake, ~24 mAh a day, the largest single item | ghosted very visibly without it (2026-12-02, above), so probably not viable |
-| 3 | Light sleep while the panel refreshes, woken by its busy line | the ESP32 waits at ~40 mA through clear and redraw; at 2.9 mA most of ~490 mC a wake goes | M5GFX waits busy; needs its own wait. Not measured |
-| 4 | CPU at 80 MHz | 9 mA less while waiting: 25-100 mC a wake, 2-8 mAh a day | drawing and parsing slightly slower; WiFi still works at 80 |
+| 3 | Light sleep while the panel refreshes, woken by its busy line | measured (T-F2, `-DLIGHT_SLEEP_REFRESH=1`, D67 on 0.16): `M5.begin()` 62 -> 17 mC a wake (122 -> 23 in the slower band); none in the draw, which the wake-ups stretch from 0.55 to 1.02 s | 3 of 5 runs started in a state where everything with the CPU or radio on drew 30-50 % more, for the whole run, cause unknown (none in 9 runs of other builds): not shippable until that is understood |
+| 4 | CPU at 80 MHz | measured (T-F1): the panel waits ~11 mA less, -19 mC a wake, ~1.5 mAh a day (~3 %); WiFi no slower | small; mostly the same waits option 3 removes |
 | 5 | Switch the board off between polls, BM8563 alarm to restart | the 33 mAh floor drops to almost nothing, minus 92 mC a wake for `timerSleep()` (7 mAh a day, less with a shorter switch-off) and a cold boot, not yet measured; perhaps 30 % more battery life | the side switch can no longer wake an off board (only the power button can), undoing 0.12's press wake; every wake a cold boot, so the snapshot, counters and alarm list go to flash each cycle (wear); the watchdog and brownout paths need rethinking |
 | 6 | Light sleep in the 15 s switch session instead of the busy loop | ~40 mA -> 2.9 mA while it waits, ~0.15 mAh per use | matters only with frequent use |
 | 7 | Static IP instead of DHCP | perhaps 0.2-0.5 s of WiFi | breaks on another network and on plan B |
@@ -502,10 +515,11 @@ proxy address are cached, modem sleep stays on (the Arduino default), there
 is no awake window after a poll, and every wake source is hardware or the
 ULP.
 
-**Order if this is picked up**: measure the firmware (1); 80 MHz (4), low
-risk; light sleep during the refresh (3), the largest gain that keeps the
-clear; switching off (5) only as a deliberate choice, since it costs the
-press wake.
+**Order if this is picked up**: (1), (3) and (4) are measured (above).
+Next: light sleep in `M5.begin()` only, once the T-F2 offset is
+explained; the deep-sleep floor is now the largest share, so switching
+off (5) is the remaining big item, only as a deliberate choice, since it
+costs the press wake.
 
 **Battery voltage logging** (`-DBATTERY_LOG=1`, a test build). Every poll
 carries the battery voltage at rest (before the radio starts) and with WiFi
