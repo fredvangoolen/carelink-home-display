@@ -363,9 +363,10 @@ echo "    sudo systemctl restart carelink2-proxy.service"
 fi
 
 say "done"
+GATEWAY_VERSION=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$PROXY_SRC/carelink_client2_proxy.py")
 cat <<EOF
 
-Provisioned for user '${RENEW_USER}'.
+Provisioned for user '${RENEW_USER}': gateway ${GATEWAY_VERSION}.
 
 Two steps are deliberately left to you:
 

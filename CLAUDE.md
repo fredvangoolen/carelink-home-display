@@ -224,3 +224,8 @@ ArduinoJson): the ones it was measured on, so change them deliberately. A tag
 `v<VERSION_STR>` (from `firmware/minimed-coreink/screens.h`; the build fails
 on a mismatch) makes a GitHub release and updates the browser flasher
 (`docs/flasher/`).
+
+Both halves are versioned in `CHANGELOG.md`: the firmware by
+`VERSION_STR`, the Pi side (proxy and appliance together, "gateway") by
+`VERSION` in `proxy/carelink_client2_proxy.py`. Add the entry before
+tagging; a gateway release is tagged `gateway-v<VERSION>` (no workflow).

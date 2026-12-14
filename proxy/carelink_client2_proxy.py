@@ -72,7 +72,10 @@ from urllib.parse import parse_qs, urlsplit
 import html
 
 
-VERSION = "1.3"
+# The gateway's version: the whole Pi side (proxy/ and appliance/), one
+# number, in CHANGELOG.md. Raise it with any change a household would
+# notice. (Upstream's carelink_client2_proxy was 1.3 when this forked.)
+VERSION = "0.8"
 
 # Logging config
 FORMAT = '[%(asctime)s:%(levelname)s] %(message)s'
@@ -556,7 +559,7 @@ def webgui(status,action=None,error=""):
    tail =  '<span style="font-size: 16px; color: red; font-family: Helvetica,Arial,sans-serif;"></span><br> \n \
             <table style="text-align: left; width: 460px; background-color: #2196F3;" border="0" cellpadding="2" cellspacing="2"><tbody> \n \
             <tr><td style="vertical-align: top; text-align: center;"> \n \
-            <span style="font-family: Helvetica,Arial,sans-serif; color: white;"><a style="color: white;" href=/display>live display</a> | <a style="color: white;" href=https://github.com/fredvangoolen/carelink-home-display>carelink-home-display</a> proxy | version %s | based on <a style="color: white;" href=https://github.com/ondrej1024/carelink-python-client>carelink_client2_proxy</a></span></td></tr> \n \
+            <span style="font-family: Helvetica,Arial,sans-serif; color: white;"><a style="color: white;" href=/display>live display</a> | <a style="color: white;" href=https://github.com/fredvangoolen/carelink-home-display>carelink-home-display</a> gateway | version %s | based on <a style="color: white;" href=https://github.com/ondrej1024/carelink-python-client>carelink_client2_proxy</a></span></td></tr> \n \
             </tbody></table></body></html>' % VERSION
 
    # Not called "html": that name is the module escaping g_detail above.
@@ -813,7 +816,7 @@ if verbose:
    log.getLogger().setLevel(log.DEBUG)
    log.debug("Logging is vebose")
 
-log.info("Starting Carelink Client Proxy (version %s)" % VERSION)
+log.info("Starting the CareLink gateway proxy (version %s)" % VERSION)
 
 # Init signal handler
 signal.signal(signal.SIGTERM, on_sigterm)

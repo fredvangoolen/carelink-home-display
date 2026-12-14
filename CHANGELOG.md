@@ -7,8 +7,9 @@ see whether an upgrade is worth it. Flash a release from the browser:
 
 **Gateway** marks a feature that also needs an up-to-date Pi: re-run
 `appliance/provision.sh` (see [appliance/README.md](appliance/README.md)).
-The Pi side has no version numbers of its own; its notable changes are
-listed at the end.
+The Pi side has its own version number, shown at the bottom of the
+proxy's status page (`http://<pi>:8081/`) and at the end of
+`provision.sh`; its changes are listed at the end.
 
 ## Display firmware
 
@@ -72,11 +73,33 @@ listed at the end.
 
 ## Gateway (Pi)
 
-- 2026-12-03: an optional history store on the Pi (`HISTORY=1`).
-- 2026-12-02: alarms cleared on the pump flagged; meals, boluses,
-  corrections and basal on the desktop's and the live page's charts.
-- 2026-11-29: an alarm log, so *Last alarms* has 10 entries (CareLink
-  keeps only a few); the alarms on the desktop and the live page.
-- 2026-11-25: the 12-hour trend.
-- 2026-11-22: a reading CareLink hid behind "no data" is shown again.
-- 2026-11-20: the 3-hour trend; the live page `/display`.
+### 0.8 — 2026-12-06
+- The display's battery voltage and firmware version in the proxy's log.
+
+### 0.7 — 2026-12-03
+- An optional history store on the Pi (`HISTORY=1`).
+
+### 0.6 — 2026-12-02
+- Alarms cleared on the pump flagged, for display 0.13.
+- Meals, boluses, corrections and basal on the desktop's and the live
+  page's charts.
+
+### 0.5 — 2026-11-29
+- An alarm log, so the display's *Last alarms* (0.12) has 10 entries
+  (CareLink keeps only a few); the alarms on the desktop and the live page.
+
+### 0.4 — 2026-11-25
+- The 12-hour trend, for display 0.8.
+
+### 0.3 — 2026-11-22
+- A reading CareLink hid behind "no data" is shown again.
+
+### 0.2 — 2026-11-20
+- The 3-hour trend, for display 0.2; the live page `/display`.
+- WiFi watchdog: cycles the radio after a failed reconnect.
+- The travel hotspot reacts at once when the Pi's WiFi goes down or up.
+- The Pi gets its network name back after a WiFi drop.
+
+### 0.1 — 2026-11-15
+- First release: the proxy, browser token renewal, the setup and travel
+  hotspots.
