@@ -125,7 +125,7 @@ arduino-cli compile --fqbn "$FQBN" --upload -p <port> firmware/minimed-coreink
   proxy with a dead token, for one). Check what the proxy really sends.
 - **Test builds** (`-DPLAN_A_RETRY_CYCLES=2`, `-DPORTAL_AP_TEST=1`,
   `-DWATCHDOG_TEST_S=20`, `-DBROWNOUT_TEST=1`, `-DBATTERY_LOG=1`, `-DLOW_BATT_MV=4500`, `-DPOWER_MARKERS=1`,
-  `-DCPU_MHZ=80`, `-DLIGHT_SLEEP_REFRESH=1`, `LAYOUT_TEST`) must never be
+  `-DCPU_MHZ=80`, `-DLIGHT_SLEEP_REFRESH=1`, `-DBATT_EMPTY_TEST=1`, `LAYOUT_TEST`) must never be
   left on a board; see
   docs/testing.md.
 - A watchdog bounds every scheduled poll (3 minutes; toggle sessions are not watched); the next boot redraws

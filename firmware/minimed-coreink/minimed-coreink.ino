@@ -2222,6 +2222,9 @@ static void refresh_battery(void) {
   if (mv <= 0) return;
   last_batt_mv = mv;
   rtc.snap.battState = battery_state(mv, rtc.snap.battState);
+#if BATT_EMPTY_TEST
+  rtc.snap.battState = BATT_EMPTY;   // test build: the empty step on USB
+#endif
 }
 
 // One poll: join WiFi, fetch, adopt into rtc.snap, set rtc.next_poll. Draws

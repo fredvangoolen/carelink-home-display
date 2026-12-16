@@ -17,7 +17,7 @@ void push_screen(M5Canvas &canvas);
 
 // Shown on the info screen; kept here so both the screen and the sketch
 // agree on one string.
-#define VERSION_STR "0.20"
+#define VERSION_STR "0.21"
 // What the board shows and reports: VERSION_STR, plus "-beta" in any test
 // build (docs/testing.md), so one left on a board is seen on Device &
 // Network and in the proxy's log. VERSION_STR itself stays a plain literal:
@@ -25,7 +25,7 @@ void push_screen(M5Canvas &canvas);
 #if BATTERY_LOG || BROWNOUT_TEST || PORTAL_AP_TEST || PORTAL_TEST || LAYOUT_TEST || \
     DEBUG_LAYOUT || DEBUG_ASCII || DEBUG_STALE_PROXY || defined(WATCHDOG_TEST_S) || \
     defined(PLAN_A_RETRY_CYCLES) || defined(LOW_POWER_RESUME_MV) || defined(LOW_BATT_MV) || \
-    POWER_MARKERS || LIGHT_SLEEP_REFRESH || defined(CPU_MHZ)
+    POWER_MARKERS || LIGHT_SLEEP_REFRESH || defined(CPU_MHZ) || BATT_EMPTY_TEST
 #define VERSION_SHOWN VERSION_STR "-beta"
 #else
 #define VERSION_SHOWN VERSION_STR
@@ -82,7 +82,7 @@ static const int TARGET_MGDL          = 100;
 // notes in main_m5coreink.py's draw_info_screen().
 static const int BATTERY_FULL_MV    = 3900;   // >= this: solid
 static const int BATTERY_HALF_MV    = 3700;   // >= this: half; below: empty,
-                                              // and "Battery low - charge soon".
+                                              // with a "!" beside it.
 // 3.7 V from the 2026-12-10 run-down: 5.4 and 22.5 h before the switch-off
 // at 3.4 V on the two boards; 3.6 V would have left only 2.3 and 4.1 h.
 // Hysteresis. A step UP needs this much more than the bare threshold, so a

@@ -15,6 +15,12 @@ the live page is part of the gateway.
 
 ## Display firmware
 
+### 0.21 — 2026-12-16
+- *Battery low - charge soon* is gone from the message strip: it stood
+  there most of a day and looked like a pump alarm. A low display battery
+  now shows as the empty battery symbol with a bold *!* to its right.
+  *Please charge* is unchanged.
+
 ### 0.20 — 2026-12-14
 - The gateway's version moved to the *Debug* screen (last row, under the
   battery voltage); *Device & Network* shows the display's version only.

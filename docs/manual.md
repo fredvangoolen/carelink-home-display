@@ -172,8 +172,9 @@ it a good spot, and check that a current reading arrives.
   days on a full charge for an older display, about a week for a newer one
   (the *Board* row on *Device & Network* ends in `M09` for the older type,
   `D67` for the newer). A weak WiFi signal or a cold room shortens that.
-  These are first figures, from a few boards. The display says *Battery
-  low - charge soon* well before it runs out.
+  These are first figures, from a few boards. Well before it runs out, the
+  battery symbol under the line shows empty with a *!* to its right: a few
+  hours to a day left. Plug in the USB cable that day.
 
 ### The screens
 
@@ -216,7 +217,6 @@ says why. It appears only after about 15 minutes, so a short gap never shows.
 | *No new reading for …* | everything answers, but the reading has not changed | check the patient's phone and its MiniMed app |
 | *Proxy has no data* | the gateway gets no data from CareLink. Possible causes: the home internet is down; CareLink itself has an outage; the pump has been out of reach of the patient's phone for a long time (or the phone is off or offline); now and then a CareLink login problem the gateway does not recognise as one | check that your internet works, and whether the patient's phone is near the pump and online; the gateway tries again every minute. If it lasts with all of that fine, call your helper |
 | *CareLink login needed* | CareLink wants a new sign-in | call your helper (see below) |
-| *Battery low - charge soon* | the display's battery is getting low: a few hours to a day left; it still updates normally | plug in the USB cable today |
 | *Please charge* (whole screen, with an empty battery) | the display's battery is nearly empty; the display has stopped updating and switched itself off, and the screen keeps the message | plug in the USB cable: within a minute it starts and updates again |
 | *No WiFi* | the display cannot join the WiFi | check the router is on; flick to *Device & Network* and check the WiFi name there; move the display closer to the router |
 | *Weak WiFi* | the display is on the WiFi, but the signal is too weak for its updates to get through | move the display closer to the router, or away from metal and screens; it clears at the next update that gets through |

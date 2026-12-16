@@ -183,8 +183,9 @@ een actuele meting binnenkomt.
   voor een nieuwer (de regel *Board* op *Device & Network* eindigt op `M09`
   voor het oudere type, `D67` voor het nieuwere). Een zwak wifisignaal of
   een koude kamer maakt dat korter. Dit zijn eerste cijfers, van een paar
-  displays. Het display meldt *Battery low - charge soon* ruim voordat
-  het leeg is.
+  displays. Ruim voordat het leeg is, toont het
+  batterijsymbool onder de lijn leeg met een *!* rechts ervan: nog enkele uren
+  tot een dag. Steek die dag de USB-kabel in.
 
 ### De schermen
 
@@ -230,7 +231,6 @@ onderbreking nooit te zien is.
 | *No new reading for …* | alles antwoordt, maar de meting verandert niet | kijk de telefoon van de patiënt en de MiniMed-app na |
 | *Proxy has no data* | de gateway krijgt geen gegevens van CareLink. Mogelijke oorzaken: het internet thuis werkt niet; CareLink zelf heeft een storing; de pomp is al lang buiten bereik van de telefoon van de patiënt (of de telefoon staat uit of is offline); soms een aanmeldprobleem bij CareLink dat de gateway niet als zodanig herkent | kijk na of je internet werkt, en of de telefoon van de patiënt bij de pomp is en online; de gateway probeert het elke minuut opnieuw. Blijft het zo terwijl dat allemaal in orde is, bel je helper |
 | *CareLink login needed* | CareLink vraagt een nieuwe aanmelding | bel je helper (zie hieronder) |
-| *Battery low - charge soon* | de batterij van het display raakt leeg: nog enkele uren tot een dag; het werkt nog gewoon bij | steek vandaag de USB-kabel in |
 | *Please charge* (het hele scherm, met een lege batterij) | de batterij van het display is bijna leeg; het display werkt niet meer bij en heeft zichzelf uitgeschakeld, het scherm houdt de boodschap | steek de USB-kabel in: binnen een minuut start het en werkt het weer bij |
 | *No WiFi* | het display komt niet op de wifi | kijk na of de router aanstaat; ga naar *Device & Network* en kijk daar de wifinaam na; zet het display dichter bij de router |
 | *Weak WiFi* | het display is op de wifi, maar het signaal is te zwak om bij te werken | zet het display dichter bij de router, of weg van metaal en schermen; het verdwijnt bij de volgende update die lukt |

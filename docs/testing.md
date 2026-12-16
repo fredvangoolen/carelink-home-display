@@ -17,6 +17,7 @@ Compile-time switches for testing only. Set them with
 | `LAYOUT_TEST 1` | compose every screen once with made-up data, an alarm included |
 | `-DBROWNOUT_TEST=1` | a flash or power-on counts as a brownout: *Please charge*, then a battery check every 10 s; add `-DLOW_POWER_RESUME_MV=4500` to keep it there on USB |
 | `-DBATTERY_LOG=1` | every poll sends the battery voltage at rest and with WiFi up (`nohistory?bat=..&batw=..&v=..`); the proxy logs a line per poll (`journalctl -u carelink2-proxy \| grep battery`): for run-downs |
+| `-DBATT_EMPTY_TEST=1` | the battery icon always on its empty step (with the *!*), to see it on USB |
 | `-DLOW_BATT_MV=4500` | moves the 3.4 V low-battery threshold above the battery, so the *Please charge* path runs on USB |
 | `-DWATCHDOG_TEST_S=20` | hang every scheduled poll after the WiFi join; the watchdog cuts it off after 20 s (redraw, 60 s, then 300 s; *Update failed - see Network* from the third) |
 | `-DPOWER_MARKERS=1` | marks the firmware's phases on G25/G26 for the PPK2 bench (`test/power/`, `ppk2_capture.py --firmware`) |

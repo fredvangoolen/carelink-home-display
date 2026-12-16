@@ -385,15 +385,6 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
     char age[24];
     age_txt(reading_age_s(s), age, sizeof(age));
     snprintf(banner_buf, sizeof(banner_buf), "No new reading for %s", age);
-  } else if (s.battState == BATT_EMPTY) {
-    // The empty battery in words. The icon alone was an outline nobody
-    // looked at, and it is hidden under any banner. Same threshold and
-    // hysteresis as the icon (battery_state()), so the two never disagree.
-    // Silent: the buzzer is for alarms. Below everything that says the
-    // number on screen is not to be trusted, above the pump's own banner.
-    // In the 2026-12-10 run-down it would have shown 22.5 h (board .24) and
-    // 5.4 h (board .14) before Please charge at 3.4 V.
-    snprintf(banner_buf, sizeof(banner_buf), "Battery low - charge soon");
   } else {
     snprintf(banner_buf, sizeof(banner_buf), "%s", s.banner);
   }
@@ -478,9 +469,9 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
   //
   // Only when that gap exists: with a banner showing, row_a is pulled up to
   // sep_y + 8 and there is no room at all, so this would overprint the
-  // insulin row. An empty battery is itself a banner ("Battery low - charge
-  // soon", above), so in practice the icon shows full or half only, and
-  // the low state is said in words.
+  // insulin row. The empty step has a bold "!" beside it. Not a banner: the
+  // 0.14-0.20 "Battery low - charge soon" stood for most of a day in the
+  // strip where pump alarms appear and read as one (removed in 0.21).
   //
   // getBatteryLevel() reports -1 when it cannot tell, which must not read as
   // a flat battery. Sampled here at draw time rather than carried in the
@@ -488,9 +479,16 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
   // The step was decided before this draw and carried in the state, so a
   // toggle redraw cannot disagree with the scheduled one.
   if (!has_banner && s.battState >= 0) {
-    int bx = PANEL_W - MARGIN - (BATT_W + BATT_NUB_W);
+    // The "!" goes right of the nub, so the icon moves left to make room.
+    int ew = s.battState == BATT_EMPTY ? text_width(g, "!", FONT_UNIT) + 1 + 4 : 0;
+    int bx = PANEL_W - MARGIN - ew - (BATT_W + BATT_NUB_W);
     int by = sep_y + ((row_a_y - sep_y) - BATT_H) / 2;
     draw_battery_icon(g, bx, by, s.battState);
+    if (ew) {
+      int eh = font_height(g, FONT_UNIT);
+      draw_text_bold(g, "!", PANEL_W - MARGIN - (ew - 4), by + (BATT_H - eh) / 2,
+                     FONT_UNIT, COLOR_BLACK);
+    }
   }
 
   char insulin_txt[16];
