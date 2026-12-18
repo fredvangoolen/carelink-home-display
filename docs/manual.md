@@ -176,6 +176,15 @@ it a good spot, and check that a current reading arrives.
   battery symbol under the line shows empty with a *!* to its right: a few
   hours to a day left. Plug in the USB cable that day.
 
+<img src="img/coreink-please-charge.jpg" alt="The display with an empty battery and a plug on its screen: Please charge, Last reading 02:23" width="160" align="right">
+
+If it does run empty, the whole screen says *Please charge*, with the time
+of the last reading, and the display switches itself off. The screen keeps
+that picture. Plug in the USB cable: within a minute it starts and updates
+again.
+
+<br clear="right">
+
 ### The screens
 
 ![The controls of the display and its five screens: Glucose, Trend, Statistics, Pump, and Device & Network](img/display-controls.svg)

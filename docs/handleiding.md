@@ -187,6 +187,15 @@ een actuele meting binnenkomt.
   batterijsymbool onder de lijn leeg met een *!* rechts ervan: nog enkele uren
   tot een dag. Steek die dag de USB-kabel in.
 
+<img src="img/coreink-please-charge.jpg" alt="Het display met een lege batterij en een stekker op het scherm: Please charge, Last reading 02:23" width="160" align="right">
+
+Raakt het toch leeg, dan staat op het hele scherm *Please charge*, met het
+uur van de laatste meting, en schakelt het display zichzelf uit. Het scherm
+houdt dat beeld. Steek de USB-kabel in: binnen een minuut start het en
+werkt het weer bij.
+
+<br clear="right">
+
 ### De schermen
 
 ![De bediening van het display en de vijf schermen: Glucose, Trend, Statistiek, Pomp, en Device & Network](img/display-controls.nl.svg)
