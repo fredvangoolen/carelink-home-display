@@ -52,10 +52,15 @@ the right edge takes you to the extra screens for more detail: flick it
 down for the next screen, up for the previous one. On the main screen,
 press it in briefly to see the last alarms; press again to go back.
 
+<img src="docs/img/coreink-please-charge.jpg" alt="An M5Stack Core Ink with an empty battery and a plug on its screen: Please charge, Last reading 02:23" width="190" align="right">
+
 The **buzzer** beeps when the pump raises an alarm, and again every five
 minutes while the alarm shows. The battery lasts **5 to 7 days** on a
 charge, depending on the version of the Core Ink (older or newer), and
-charges over USB-C.
+charges over USB-C. When it runs low it says so on the screen
+and switches itself off until it is plugged in.
+
+<br clear="right">
 
 ## On the move
 
