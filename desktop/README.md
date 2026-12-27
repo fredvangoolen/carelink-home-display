@@ -46,14 +46,15 @@ shows a frozen screen.
 The same as the display, by the same rules:
 
 - the reading, red below 70 and amber above 180 mg/dL, with the trend when
-  auto mode is on; `---` with the last reading in brackets when there is
-  none;
+  auto mode is on, and the time it was taken; without a current one the
+  last reading in brackets for up to 20 minutes, then `---`; `<40` and
+  `>400` off the sensor's scale;
 - one banner, in the display's order: a pump alarm (with the time it
   occurred), then why there is no reading (*No sensor data*, *Proxy has no
   data*, *CareLink login needed*, *No link to proxy*), then *No new reading
   for …* once the reading is 20 minutes old, then the pump's own banner;
 - active insulin, pump battery, reservoir, sensor time left, the 24-hour
-  statistics, and how long ago the reading was taken;
+  statistics, and the time now;
 - the trend over the last 3 hours, or 12: click *3 h* / *12 h* above the
   chart, or the chart itself. It starts at 12 hours. Over the chart, from
   the top: auto mode's basal as a row of small bars (one per 5 minutes,

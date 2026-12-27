@@ -591,6 +591,17 @@ static time_t parse_alarm_datetime(const char *str) {
   return mktime(&t);   // TZ is pinned to UTC, so this is a naive conversion
 }
 
+// A reading's local wall-clock stamp (parsed naively) as epoch UTC, never
+// later than the upload that carried it: with a pump clock that runs ahead,
+// or a wrong time zone here, the upload is the honest limit. A stamp that
+// comes out too OLD is left alone: that only takes a value off the big
+// figure sooner. desktop/ and proxy/display/ do the same.
+static time_t stamp_to_utc(time_t naive_local, const Config &c, const State &s) {
+  if (!naive_local) return 0;
+  time_t utc = naive_local - (time_t)(c.timezone + s.dstDelta) * 3600;
+  return (s.lastUpdate && utc > s.lastUpdate) ? s.lastUpdate : utc;
+}
+
 // Fills s.alarm_text / s.alarm_local for a still-recent AND still-current
 // alarm, else leaves them empty.
 //
@@ -883,6 +894,12 @@ static bool fetch_pump_data(const Config &c, State &s, const char *seen_alarm) {
 
   int sg = doc["lastSG"]["sg"] | 0;
   s.sg = sg > 0 ? sg : 0;
+  // Off the sensor's scale CareLink sends no number, only this state. Seen
+  // as "---" until 0.22, a severe low looked like a lost signal.
+  const char *sg_state = doc["lastSG"]["sensorState"] | "";
+  if (!s.sg && !strcmp(sg_state, "SG_BELOW_40_MGDL"))  s.sg = SG_FLOOR_MGDL - 1;
+  if (!s.sg && !strcmp(sg_state, "SG_ABOVE_400_MGDL")) s.sg = SG_CEIL_MGDL + 1;
+  s.warmUp = !strcmp(sg_state, "WARM_UP");
 
   // INTEGER division, not floating point. This bit the MicroPython builds on
   // both boards: the value is Unix ms (~1.79e12) and a float32 mantissa only
@@ -894,6 +911,13 @@ static bool fetch_pump_data(const Config &c, State &s, const char *seen_alarm) {
 
   const char *tzname = doc["clientTimeZoneName"] | "";
   s.dstDelta = strcasestr(tzname, "summer") ? 1 : 0;
+
+  // After dstDelta and lastUpdate, which the conversion needs.
+  if (s.sg > 0) {
+    s.lastGoodSg = s.sg;
+    s.lastGoodAt = stamp_to_utc(parse_alarm_datetime(doc["lastSG"]["timestamp"] | ""), c, s);
+    if (!s.lastGoodAt) s.lastGoodAt = s.lastUpdate;
+  }
 
   // systemStatusMessage is the generic line; a pump delivery banner
   // (suspend / bg-required / etc.) overrides it when both are set.
@@ -1475,7 +1499,7 @@ static void arm_toggle_wake() {
 //
 // A plain struct, where MicroPython had to serialise JSON in and out of RTC
 // memory and re-hydrate it - about 120 lines that simply do not exist here.
-#define RTC_MAGIC 0x4D4D031Bu   // bump when the layout changes (alarm history, view, alarmKey, alarm_top, reservoir size, gateway)
+#define RTC_MAGIC 0x4D4D031Cu   // bump when the layout changes (alarm history, view, alarmKey, alarm_top, reservoir size, gateway, warmUp)
 
 struct RtcState {
   uint32_t magic;
@@ -2427,8 +2451,11 @@ static void run_poll(const Config &cfg) {
     // Set BEFORE dump_state() so the log shows the value the panel will
     // actually draw; computing it next to the assignment to rtc.snap printed
     // a stale 0 on the very cycle it was being established.
-    s.lastGoodSg = s.sg > 0 ? s.sg : rtc.snap.lastGoodSg;
-    s.lastGoodAt = (s.sg > 0 && s.lastUpdate) ? s.lastUpdate : rtc.snap.lastGoodAt;
+    // With a reading, fetch_pump_data() has set both.
+    if (s.sg <= 0) {
+      s.lastGoodSg = rtc.snap.lastGoodSg;
+      s.lastGoodAt = rtc.snap.lastGoodAt;
+    }
     // Same again for the trend: one failed trend request must not blank the
     // screen. Its own end time keeps it honest - an old trend just stops
     // short of the right edge.
@@ -2436,6 +2463,17 @@ static void run_poll(const Config &cfg) {
       memcpy(s.trendSg, rtc.snap.trendSg, sizeof(s.trendSg));
       s.trendEnd = rtc.snap.trendEnd;
       s.trend12h = rtc.snap.trend12h;
+    }
+    // No reading now: the trend's newest may be one no poll here ever saw -
+    // it reached CareLink late, this board missed polls, or it just started.
+    // The newest slot always holds a reading, taken at trendEnd.
+    const int newest = s.trendSg[TREND_SLOTS_12H - 1];
+    if (s.sg <= 0 && s.trendEnd && newest > 0) {
+      time_t at = stamp_to_utc(s.trendEnd, cfg, s);
+      if (at > s.lastGoodAt) {
+        s.lastGoodSg = newest;
+        s.lastGoodAt = at;
+      }
     }
     // And the 24-hour stats, when this answer's did not add up (see
     // fetch_pump_data): the last good set, all four together, or none.

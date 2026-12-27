@@ -75,7 +75,7 @@ import html
 # The gateway's version: the whole Pi side (proxy/ and appliance/), one
 # number, in CHANGELOG.md. Raise it with any change a household would
 # notice. (Upstream's carelink_client2_proxy was 1.3 when this forked.)
-VERSION = "1.1"
+VERSION = "1.3"
 
 # Logging config
 FORMAT = '[%(asctime)s:%(levelname)s] %(message)s'
@@ -393,6 +393,9 @@ def parse_local(stamp):
 # for it. Two upload cycles: a marker that keeps coming without new readings
 # is a real gap after that, and the displays say so.
 LAST_SG_FILL_MAX_S = 10 * 60
+# Readings without a number: off the sensor's scale. The displays show them as
+# "<40" and ">400".
+OFF_SCALE_STATES = ("SG_BELOW_40_MGDL", "SG_ABOVE_400_MGDL")
 g_fill_logged = None        # lastSG timestamp last logged as filled
 
 
@@ -423,7 +426,10 @@ def last_sg_from_history(pd):
          continue
       sg = e.get("sg")
       t = parse_local(e.get("timestamp"))
-      if t is None or not isinstance(sg, (int, float)) or sg <= 0:
+      # An off-scale entry counts: skipping it would serve the reading before
+      # a "below 40" as the current one.
+      real = isinstance(sg, (int, float)) and sg > 0
+      if t is None or not (real or e.get("sensorState") in OFF_SCALE_STATES):
          continue
       if newest is None or t > newest[0]:
          newest = (t, e)

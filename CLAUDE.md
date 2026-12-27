@@ -79,16 +79,20 @@ JSON shape is a breaking change for the other side — change both or neither.
 
 Three frontends read `nohistory` — the firmware, `desktop/minimed_desktop.py`
 and `proxy/display/display.js` — and must apply the same rules: reading age
-from epochs, the stale banner at 20 minutes, the link states, the alarm
+from epochs, the stale banner at 20 minutes, `lastSG.sensorState`
+`SG_BELOW_40_MGDL`/`SG_ABOVE_400_MGDL` (sent with `sg` 0) as *<40*/*>400*,
+with no current reading the last one big in brackets until it is 20 minutes
+old (not in `WARM_UP`; taken from the trend's newest when that is later),
+the reading's own time (never later than its upload) beside the unit, the link states, the alarm
 window with `lastAlarm.dateTime` read as local time (checked on every
 redraw, and no alarm over a confirmed link fault), low/high alarms
 dropped once the reading recovers, a `cleared` alarm shown on the first
 poll that carries it and dropped from the next (keyed by its `GUID`), and
 with no reading but the pump in
 range of the phone, the pump's banner before "No sensor data"; "No sensor
-data since HH:MM" from the upload that last carried a reading (not from
-`lastConduitUpdateServerDateTime` now, which keeps moving through a sensor
-gap), "for N days" past a day; DELIVERY_SUSPEND
+data since HH:MM" with the last reading's time (not
+`lastConduitUpdateServerDateTime`, which keeps moving through a sensor
+gap), and only once the bracketed number is gone, "for N days" past a day; DELIVERY_SUSPEND
 reads "Pump suspended"; `lastAlarm.faultId` padded to three digits before
 the fault-table lookup ("84" is "084"); the 24-hour shares used only when they add up to
 100 (within 2), else the last good set. Change them in all three or none.

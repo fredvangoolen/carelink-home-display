@@ -20,7 +20,7 @@ firmware takes the first rule that matches, in this order
 |---|---|---|---|
 | 1 | **Pump alarm**, e.g. *Low Sensor Glucose (14:05)* | `lastAlarm` less than 15 minutes old, with a `faultId`. Text from the fault table; the time in brackets is when it happened | 15 minutes after the alarm; a low alarm once the reading is above 70, a high alarm once it is below 180; one cleared on the pump at the next poll; or a confirmed link fault |
 | 2 | **The pump's own banner**, e.g. *Pump suspended* | No reading confirmed, the pump in range of the phone, and CareLink sends a pump banner: that banner is the reason, so it wins over *No sensor data* | When the banner goes or a reading returns |
-| 3 | ***No sensor data since 13:40*** | No reading confirmed (3 polls), a reading seen since the board started | On the first poll with a reading |
+| 3 | ***No sensor data since 13:40*** | No reading confirmed (3 polls), the last one known and 20 minutes old or more. Before that the big *[132]* and its time say it, and no message shrinks them | On the first poll with a reading |
 | 4 | **Link fault**: *No WiFi*, *Weak WiFi*, *Update failed - see Network*, *No link to proxy*, *CareLink login needed*, *Proxy has no data*, or plain *No sensor data* | The fault confirmed (3 polls) | On the first poll that gets data again |
 | 5 | ***No new reading for 25 min*** | Everything answers, but the reading is 20 minutes old or more | When a newer reading arrives |
 | 6 | **Pump banner or system status**, e.g. *BG REQUIRED* | Nothing above applies and CareLink sends one | When CareLink stops sending it |
@@ -41,7 +41,7 @@ Everything except the alarm texts (from `faults.cpp`) and the pump banners
 |---|---|---|
 | *No sensor data since HH:MM* | The proxy works, CareLink has no current reading: sensor warm-up or lost signal, pump out of range of the phone, phone offline. Routine, clears itself. The time is that of the last reading | 3 polls in a row with an answer but no glucose value |
 | *No sensor data for N days* | The same, past a day, where a clock time would be ambiguous | As above |
-| *No sensor data* | The same, with no reading seen since the board started (or no valid clock), so no time to name | As above |
+| *No sensor data* | The same, with no reading known, from a poll or the trend (or no valid clock), so no time to name | As above |
 | *CareLink login needed* | The proxy answered with no data and its status page says *Valid token required*. Someone has to sign in again | 3 polls in a row |
 | *Proxy has no data* | The proxy answered with an empty body and no reason: its own internet, a CareLink outage or error, a token refresh failing unnoticed. Not worded as one cause: it has several | 3 polls in a row |
 | *No WiFi* | No WiFi network joined at all, plan A nor plan B. *Device & Network* shows WiFi *none* | 3 counted failures. The quick looks at 60/60/60/120 s after a failed join do not count |
@@ -61,8 +61,11 @@ shows after 10 minutes.
 
 ### Why "since", not an age
 
-The time comes from the last upload that carried a glucose value, kept from
-poll to poll (`lastGoodAt`, through deep sleep). Not the age of
+The time is the last reading's own time stamp, never later than the upload
+that carried it, kept from poll to poll (`lastGoodAt`, through deep sleep).
+When the trend holds a newer reading than any poll brought (it reached
+CareLink late, polls were missed, the board just started), that one is
+taken. Not the age of
 `lastConduitUpdateServerDateTime`: the phone keeps uploading without a
 glucose value through a sensor gap, so that age stays under 5 minutes
 however long the gap lasts.
@@ -73,8 +76,7 @@ A watchdog bounds every scheduled poll to 3 minutes (a switch session,
 with a person at it, is not watched). When it fires, the board resets,
 redraws the last reading at once without the network, and sleeps: a minute
 after the first such poll, 5 minutes after more in a row. The last reading
-survives the reset (`RTC_NOINIT_ATTR`); its *Updated … ago* keeps
-counting.
+survives the reset (`RTC_NOINIT_ATTR`), with the time it was taken.
 
 ### Please charge
 
@@ -106,14 +108,13 @@ that is gone again before anyone reads it. A sensor gap builds up like this:
 | Poll | Panel |
 |---|---|
 | 13:40 | *132 →*, the last reading |
-| 13:45 | *---* with *[132]*, no message: streak 1 |
-| 13:50 | the same: streak 2 |
-| 13:55 | *No sensor data since 13:40*: confirmed |
+| 13:45 | big *[132]*, with *13:40* right of *mg/dL*: streak 1 |
+| 13:50, 13:55 | the same; the fault is confirmed at 13:55, without a message |
+| 14:00 | 20 minutes: *---*, small *[132] 13:40*, and *No sensor data since 13:40* |
 | later | the time stays, so a long gap reads as long; past a day, *for N days* |
 
-For those first 10 minutes only the *Updated … ago* row says anything is
-wrong; when the proxy is the problem, the old number stays up with no
-message at all. That is the price of the rule, and it is deliberate.
+When the proxy is the problem, the old number stays up for the first 10
+minutes, without brackets or a message; only its time says it is old. That is the price of the rule, and it is deliberate.
 
 ## Alarms
 
@@ -140,12 +141,14 @@ message at all. That is the price of the rule, and it is deliberate.
 
 | What | Rule |
 |---|---|
-| *---* in place of the number | No current reading. From the first poll without one, without waiting for the streak |
-| *[132]* right of *mg/dL* | The last real reading, in brackets so it never passes for a current one. Only while the number is *---* |
-| The glucose band inverted | Reading above 180 or below 70. There is no red ink, so the whole band turns black |
+| Big *[132]* | No current reading, from the first poll without one: the last one stands in, in brackets and without an arrow, until it is 20 minutes old (`LAST_READING_BIG_S`). Not while a new sensor warms up |
+| *---* in place of the number | No current reading, and the last one is older than that or not known |
+| *<40*, *>400* | Off the sensor's scale: CareLink sends no number then, only `SG_BELOW_40_MGDL` or `SG_ABOVE_400_MGDL` as `lastSG.sensorState`. A current reading, without an arrow |
+| *13:40* right of *mg/dL* | When the reading shown was taken. *[132] 13:40* while the number is *---*; without the time past a day |
+| The glucose band inverted | Reading above 180 or below 70, one in brackets too: a signal lost during a low is when it matters most. There is no red ink, so the whole band turns black |
 | Big or small number | Any message in the strip shrinks the number to make room for two lines |
 | Battery icon | Full from 3.9 V, half from 3.7 V. Hidden whenever the strip has a message: no room. Below 3.7 V empty, with a bold *!* to its right: hours, not days, left before *Please charge* (5-22 h in the run-downs). Silent |
-| *Updated 4 min ago \| 09:55* | The age of the reading, then the time of this redraw. A clock that stops moving means the display itself stopped |
+| *Screen updated 09:55* | The time of this redraw. A time that stops moving means the display itself stopped |
 | Trend screen: *No readings in 3 h* (or *12 h*) | A trend was fetched but holds no reading in the window shown |
 | Trend screen: *No trend from proxy* | No trend fetched since the board started |
 | Trend screen: *Proxy sends 3 h only* | The 12-hour view, with a proxy too old for `/carelink/trend12h`; the 3-hour view still works |
@@ -161,8 +164,8 @@ anything longer is cut at the end of line two.
 - They poll every minute, not every 5. *No link to proxy* waits for 3
   missed polls (3 minutes); the other messages show from the first poll
   that has them.
-- They learn the time of the last reading only from a reading they fetched
-  themselves. Started during a gap, they show plain *No sensor data* until
-  the first reading.
+- The bottom row is *Now* and a running clock, not *Screen updated*.
+- With *No link to proxy* confirmed they show the last reading in brackets
+  (*---* after 20 minutes); the display keeps its last screen.
 - They play a different sound for an alarm (`lastAlarm.type == "ALARM"`)
   than for an alert; the display has one beep for both.

@@ -56,7 +56,7 @@ from faults import FAULT_MAP, FAULT_TEXT, LOW_GLUCOSE_IDS, HIGH_GLUCOSE_IDS  # n
 
 # The desktop app's version, in CHANGELOG.md; raise it with any change a
 # user would notice. Tagged desktop-v<VERSION>.
-VERSION = "1.5"
+VERSION = "1.6"
 
 # ----------------------------------------------------------------- settings
 
@@ -67,6 +67,8 @@ FAIL_STREAK_SHOWN = 3    # polls in a row without an answer before "No link to p
 STALE_READING_S = 20 * 60
 ALARM_RECENCY_S = 15 * 60
 ALARM_REPEAT_S = 5 * 60  # the display's cadence: one beep per 5-minute cycle
+LAST_READING_BIG_S = 20 * 60   # how long the last reading stands in, big and in brackets
+SG_FLOOR_MGDL, SG_CEIL_MGDL = 40, 400   # the sensor's scale; beyond it, "<40" and ">400"
 HYPO_MGDL = 70
 HYPER_MGDL = 180
 TARGET_MGDL = 100        # the pump's glucose target: a reference line on the trend, no rule uses it
@@ -309,6 +311,23 @@ def num(v, default):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else default
 
 
+def reading_time(stamp, last_update):
+    """A reading's own time, never later than the upload that carried it: with
+    a pump clock that runs ahead the upload is the honest limit. A stamp that
+    is too old is left alone. The display and the page do the same."""
+    if not stamp:
+        return 0
+    return min(stamp, last_update) if last_update else stamp
+
+
+def glucose_text(sg):
+    if sg < SG_FLOOR_MGDL:
+        return "<%d" % SG_FLOOR_MGDL
+    if sg > SG_CEIL_MGDL:
+        return ">%d" % SG_CEIL_MGDL
+    return "%d" % sg
+
+
 def parse(doc):
     """The proxy's /carelink/nohistory object -> the fields the screen shows."""
     s = {}
@@ -316,11 +335,20 @@ def parse(doc):
     s["haveData"] = have
     sg = num(get(doc, "lastSG", "sg"), 0)
     s["sg"] = int(sg) if sg > 0 else 0
+    # Off the sensor's scale CareLink sends no number, only a state. Kept as
+    # 39 or 401, so every rule sees a low or a high; written "<40", ">400".
+    sg_state = get(doc, "lastSG", "sensorState")
+    if not s["sg"] and sg_state == "SG_BELOW_40_MGDL":
+        s["sg"] = SG_FLOOR_MGDL - 1
+    if not s["sg"] and sg_state == "SG_ABOVE_400_MGDL":
+        s["sg"] = SG_CEIL_MGDL + 1
+    s["warmUp"] = sg_state == "WARM_UP"
 
     # Integer division: the value is Unix ms. The MicroPython builds divided
     # in float32 and were off by up to a minute.
     ms = num(get(doc, "lastConduitUpdateServerDateTime"), 0)
     s["lastUpdate"] = int(ms) // 1000 if ms > 0 else 0
+    s["readingAt"] = reading_time(parse_local(get(doc, "lastSG", "timestamp")), s["lastUpdate"])
 
     s["trend"] = "NONE"
     s["insulin"] = s["battery"] = s["reservoir"] = None
@@ -507,7 +535,7 @@ class Model:
         self.fail_streak = 0
         self.skew = 0.0            # proxy clock minus this computer's clock
         self.last_good_sg = 0
-        self.last_good_at = 0      # epoch of the upload that carried last_good_sg; 0 = none seen
+        self.last_good_at = 0      # when last_good_sg was taken, epoch; 0 = not known
         self.last_poll = None     # local time of the last poll, for the status line
         self.raw = ""
         self.reply = None
@@ -547,10 +575,16 @@ class Model:
         self.state = state
         if state and state["sg"] > 0:
             self.last_good_sg = state["sg"]
-            if state["lastUpdate"]:
-                self.last_good_at = state["lastUpdate"]
+            self.last_good_at = state["readingAt"] or state["lastUpdate"]
         if trend:
             self.trend = trend
+        # No reading now: the trend's newest may be one no poll here ever saw
+        # (it reached CareLink late, or this program just started).
+        if state and not state["sg"] and self.trend and self.trend["sg"][-1]:
+            at = reading_time(self.trend["end"], state["lastUpdate"])
+            if at > self.last_good_at:
+                self.last_good_sg = self.trend["sg"][-1]
+                self.last_good_at = at
         if events == NO_EVENTS_URL:
             self.events = None
         elif events is not None:
@@ -562,6 +596,28 @@ class Model:
         if not self.state or not self.state["lastUpdate"]:
             return None
         return max(0.0, self.now() - self.state["lastUpdate"])
+
+    def shown(self):
+        """(text, value, old) of the big figure. With no current reading the
+        last one stands in for up to 20 minutes, in brackets; after that, or
+        while a new sensor warms up, "---" with value 0."""
+        s = self.state
+        if s and self.link != LINK_NO_PROXY and s["sg"]:
+            return glucose_text(s["sg"]), s["sg"], False
+        if (self.last_good_sg and self.last_good_at and not (s and s["warmUp"])
+                and -300 < self.now() - self.last_good_at < LAST_READING_BIG_S):
+            return "[%s]" % glucose_text(self.last_good_sg), self.last_good_sg, True
+        return "---", 0, False
+
+    def reading_label(self):
+        """Beside the unit: when the reading was taken, after its value in
+        small brackets once the figure is "---"."""
+        if not self.last_good_sg:
+            return ""
+        parts = [] if self.shown()[1] else ["[%s]" % glucose_text(self.last_good_sg)]
+        if self.last_good_at and self.now() - self.last_good_at < 24 * 3600:
+            parts.append(time.strftime("%H:%M", time.localtime(self.last_good_at)))
+        return " ".join(parts)
 
     def alarm(self):
         if not self.state or self.link == LINK_NO_PROXY:
@@ -586,6 +642,8 @@ class Model:
         if (self.link == LINK_NO_SENSOR and self.state and self.state["banner"]
                 and self.state["pumpInRange"] is True):
             return self.state["banner"], "pump"
+        if self.link == LINK_NO_SENSOR and self.shown()[2]:
+            return "", None     # the bracketed figure and its time already say it
         if self.link == LINK_NO_SENSOR and self.last_good_at:
             # Since when there has been no glucose value, from the last
             # reading, not from the last upload: the phone keeps uploading
@@ -610,11 +668,13 @@ class Model:
         lines = []
         s = self.state
         sg = s["sg"] if s and self.link != LINK_NO_PROXY else 0
-        lines.append("glucose   %s mg/dL %s" % (sg or "---", TREND_ARROWS.get(s["trend"], "") if s and sg else ""))
+        arrow = TREND_ARROWS.get(s["trend"], "") if s and SG_FLOOR_MGDL <= sg <= SG_CEIL_MGDL else ""
+        lines.append("glucose   %s mg/dL %s" % (self.shown()[0], arrow))
+        lines.append("reading   %s" % (self.reading_label() or "-"))
         text, kind = self.banner()
         lines.append("banner    %s%s" % (text or "-", " [%s]" % kind if kind else ""))
         age = self.age()
-        lines.append("updated   %s" % (("now" if age < 60 else "%s ago" % age_text(age)) if age is not None else "no data"))
+        lines.append("uploaded  %s" % (("now" if age < 60 else "%s ago" % age_text(age)) if age is not None else "no data"))
         if s:
             lines.append("insulin   %s U" % ("%.1f" % s["insulin"] if s["insulin"] is not None else "--"))
             lines.append("pump      battery %s %%, reservoir %s U, sensor %s"
@@ -776,8 +836,8 @@ class Window:
         self.alarm_btn.pack(side="right")
         self.alarm_btn.bind("<Button-1>", lambda e: self._toggle_alarms())
         self.show_alarms = False
-        # While there is no reading, what it last WAS - bracketed, so it can
-        # never pass for a current one at a glance.
+        # When the reading was taken; once the figure is "---", the last value
+        # in brackets before it (Model.reading_label).
         self.prev = tk.Label(unit_row, text="", font=self.font_text, bg=bg, fg=dim)
         self.prev.pack(side="right", padx=(0, 16))
 
@@ -803,7 +863,7 @@ class Window:
         self.stats.pack(side="top", fill="x")
         row = tk.Frame(bottom, bg=bg)
         row.pack(side="top", fill="x")
-        self.updated = tk.Label(row, text="Updated: no data", font=self.font_text, bg=bg, fg=fg, anchor="w")
+        self.updated = tk.Label(row, text="Now", font=self.font_text, bg=bg, fg=fg, anchor="w")
         self.updated.pack(side="left")
         self.clock = tk.Label(row, text="--:--", font=self.font_text, bg=bg, fg=fg)
         self.clock.pack(side="right")
@@ -1007,14 +1067,20 @@ class Window:
         sg = s["sg"] if current else 0
 
         bg, fg = C["bg"], C["fg"]
-        if sg and sg < HYPO_MGDL:
+        # An old value keeps its colour: a signal lost during a low is when
+        # it matters most.
+        text, value, _ = m.shown()
+        if value and value < HYPO_MGDL:
             bg = C["low"]
-        elif sg and sg > HYPER_MGDL:
+        elif value > HYPER_MGDL:
             bg, fg = C["high"], C["high_fg"]
         self.top.configure(bg=bg)
-        self.sg.configure(text=str(sg) if sg else "---", bg=bg, fg=fg)
-        self.trend.configure(text=TREND_ARROWS.get(s["trend"], "→") if sg else "", bg=bg, fg=fg)
-        self.prev.configure(text="[%d]" % m.last_good_sg if not sg and m.last_good_sg else "")
+        self.sg.configure(text=text, bg=bg, fg=fg)
+        # Only beside a current number on the scale: elsewhere there is no
+        # direction to show, and the flat arrow would read as steady.
+        self.trend.configure(text=TREND_ARROWS.get(s["trend"], "→")
+                             if SG_FLOOR_MGDL <= sg <= SG_CEIL_MGDL else "", bg=bg, fg=fg)
+        self.prev.configure(text=m.reading_label())
 
         text, kind = m.banner()
         self.banner.configure(text=text, bg=C[kind] if kind else C["bg"])
@@ -1030,11 +1096,6 @@ class Window:
         self.stats.configure(text="24 h: %d%% in range, %d%% above, %d%% below, average %d" % st
                              if current and st else "")
 
-        age = m.age()
-        if age is None:
-            self.updated.configure(text="Updated: no data")
-        else:
-            self.updated.configure(text="Updated now" if age < 60 else "Updated %s ago" % age_text(age))
         self.clock.configure(text=time.strftime("%H:%M", time.localtime(m.now())))
         self._fill_alarms()
         self._draw_trend()

@@ -85,20 +85,29 @@ struct AlarmRec {
 // fields around it (magic, cycle, next_poll) persisted correctly while the
 // snapshot was silently re-initialised on every wake, so the secondary
 // screens always drew "--". Initialise with state_init() instead.
+static const int SG_FLOOR_MGDL = 40;    // the sensor's scale
+static const int SG_CEIL_MGDL  = 400;
+
 struct State {
   bool haveData;
-  int sg;                    // mg/dL, 0 = no reading
+  // mg/dL, 0 = no reading. Below SG_FLOOR_MGDL or above SG_CEIL_MGDL means
+  // "off the sensor's scale": CareLink then sends no number, only a state
+  // (SG_BELOW_40_MGDL, SG_ABOVE_400_MGDL), kept here as 39 or 401 so every
+  // rule sees a low or a high; the screen writes "<40" or ">400".
+  int sg;
   // The last reading that actually arrived, kept so the panel can still show
   // what the number WAS while there is no current one. Survives sg going to
   // 0, which is the whole point: it is carried forward across cycles rather
   // than recomputed, because the state is replaced wholesale on every fetch.
   int lastGoodSg;
-  // When that reading arrived: the phone upload that carried it
-  // (lastConduitUpdateServerDateTime), epoch UTC; 0 = not seen since boot.
-  // Carried forward the same way. lastUpdate cannot stand in for it: the
-  // phone keeps uploading without a glucose value through a sensor gap, so
-  // lastUpdate stays minutes old while the gap lasts hours.
+  // When that reading was taken: its own time stamp, epoch UTC (see
+  // stamp_to_utc()); 0 = none known. Carried forward the same way, and moved
+  // up when the trend holds a newer reading than any poll brought. lastUpdate
+  // cannot stand in for it: the phone keeps uploading without a glucose value
+  // through a sensor gap, so lastUpdate stays minutes old while the gap
+  // lasts hours.
   time_t lastGoodAt;
+  bool warmUp;               // a new sensor warming up: the old sensor's value is not shown big
   char trend[16];
   float activeInsulin;
   int batteryPct;
@@ -109,7 +118,7 @@ struct State {
   int sensorMinutes;         // the same in minutes; -1 = not sent
   char sensorState[32];
   char patient[32];
-  time_t lastUpdate;         // epoch UTC of the reading itself
+  time_t lastUpdate;         // the phone's last upload, epoch UTC
   char banner[64];
   // Alarm message, and the alarm's OWN occurrence time as LOCAL wall clock
   // (not "now", and not UTC - see resolve_alarm()). Empty/0 = no alarm.

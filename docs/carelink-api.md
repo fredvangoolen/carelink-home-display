@@ -56,7 +56,13 @@ then `sgs` gets real readings every 5 minutes but ends with an off-grid
 `{"sg": 0, "sensorState": "NO_DATA_FROM_PUMP", ...}`, and `lastSG` is that
 entry (once for 35 minutes, hiding a rise to 214). In `nohistory` the proxy
 serves the newest real reading as `lastSG` (`"filledFrom": "sgs"`) if it is
-at most 10 minutes older (`last_sg_from_history()`).
+at most 10 minutes older (`last_sg_from_history()`). An off-scale entry
+(below) counts as a reading there, or the value before a severe low would be
+served as the current one.
+
+**Off the sensor's scale there is no number**: `sg` is 0 and `sensorState`
+`SG_BELOW_40_MGDL` or `SG_ABOVE_400_MGDL`. The frontends show *<40* and
+*>400*; the trend has a gap there.
 
 **`faultId` has no leading zeros**: `"84"`, while the fault tables have
 `084` (*Pump Battery Removed*). All three frontends pad to three digits

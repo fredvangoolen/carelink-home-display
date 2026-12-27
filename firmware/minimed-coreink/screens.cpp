@@ -233,6 +233,26 @@ static long reading_age_s(const State &s) {
   return age < 0 ? 0 : age;
 }
 
+// How long the last reading may stand in, big and in brackets, while there
+// is no current one. The same 20 minutes as the stale banner; older than
+// that, "---" with the value small. Only with a valid clock.
+static const long LAST_READING_BIG_S = 20 * 60;
+
+static bool last_reading_big(const State &s) {
+  time_t now = time(nullptr);
+  if (s.sg > 0 || s.warmUp || s.lastGoodSg <= 0 || !s.lastGoodAt || now < 1600000000) return false;
+  long age = (long)(now - s.lastGoodAt);
+  return age > -300 && age < LAST_READING_BIG_S;   // a clock step back: a few minutes at most
+}
+
+static void glucose_txt(int sg, bool brackets, char *out, size_t n) {
+  char v[8];
+  if (sg < SG_FLOOR_MGDL)     snprintf(v, sizeof(v), "<%d", SG_FLOOR_MGDL);
+  else if (sg > SG_CEIL_MGDL) snprintf(v, sizeof(v), ">%d", SG_CEIL_MGDL);
+  else                        snprintf(v, sizeof(v), "%d", sg);
+  snprintf(out, n, brackets ? "[%s]" : "%s", v);
+}
+
 // The device battery, as a battery symbol: an outlined body with a nub on the
 // right, filled in three steps.
 //
@@ -341,6 +361,7 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
   // outranks "No sensor data". It is current - the pump just sent it - and it
   // is the reason there is no reading, which "No sensor data" only restates.
   char banner_buf[110];
+  const bool old_big = last_reading_big(s);
   const bool pump_says_why = s.link == LINK_NO_SENSOR && s.banner[0] && s.pumpInRange == 1;
   if (s.alarm_text[0]) {
     if (s.alarm_local) {
@@ -357,6 +378,10 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
     }
   } else if (pump_says_why) {
     snprintf(banner_buf, sizeof(banner_buf), "%s", s.banner);
+  } else if (s.link == LINK_NO_SENSOR && old_big) {
+    // The bracketed figure and its time already say it, and a message here
+    // would shrink that figure.
+    banner_buf[0] = '\0';
   } else if (s.link == LINK_NO_SENSOR && s.lastGoodAt && time(nullptr) >= 1600000000) {
     // Since when there has been no glucose value: the time of the last
     // reading, so a few minutes reads as routine and hours do not. Not the
@@ -397,14 +422,30 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
   // render the one number the device exists for at half the available size.
   // When an alarm IS showing the trade reverses - the message matters more
   // than another 40px of digit, and the smaller figure is still legible.
-  char sg_txt[8];
-  if (s.sg > 0) snprintf(sg_txt, sizeof(sg_txt), "%d", s.sg);
-  else          snprintf(sg_txt, sizeof(sg_txt), "---");
-  bool out_of_range = s.sg > 0 &&
-                      (s.sg > HYPER_THRESHOLD_MGDL || s.sg < HYPO_THRESHOLD_MGDL);
+  //
+  // With no current reading the last one stands in for up to 20 minutes, in
+  // brackets, readable from as far away. Its band inverts like a current
+  // one's: a signal lost during a low is when that matters most.
+  char sg_txt[10];
+  const int shown = s.sg > 0 ? s.sg : (old_big ? s.lastGoodSg : 0);
+  if (shown > 0) glucose_txt(shown, old_big, sg_txt, sizeof(sg_txt));
+  else           snprintf(sg_txt, sizeof(sg_txt), "---");
+  bool out_of_range = shown > 0 &&
+                      (shown > HYPER_THRESHOLD_MGDL || shown < HYPO_THRESHOLD_MGDL);
 
   const lgfx::IFont *g_font = has_banner ? FONT_GLUCOSE : FONT_GLUCOSE_BIG;
   float g_size = has_banner ? 1.0f : GLUCOSE_BIG_SIZE;
+
+  // Brackets and "<" make for wide figures: "[132]" is 199 px, "[<40]" 213.
+  // Up to SIDE_BLANK over the panel is only the blank beside the outer
+  // glyphs, so those are centred; "[>400]" has to shrink.
+  static const int SIDE_BLANK = 12;
+  int sg_w = text_width(g, sg_txt, g_font, g_size);
+  if (sg_w > PANEL_W + SIDE_BLANK) {
+    g_size *= (float)PANEL_W / sg_w;
+    sg_w = text_width(g, sg_txt, g_font, g_size);
+  }
+  int sg_x = sg_w > PANEL_W - 2 * MARGIN ? (PANEL_W - sg_w) / 2 : MARGIN;
 
   int gh = font_height(g, g_font, g_size);
   int gy = 6;
@@ -421,9 +462,9 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
     bg = COLOR_BLACK;
   }
 
-  draw_text(g, sg_txt, MARGIN, gy, g_font, fg, bg, g_size);
+  draw_text(g, sg_txt, sg_x, gy, g_font, fg, bg, g_size);
 
-  int arrow_x = MARGIN + text_width(g, sg_txt, g_font, g_size) + 10;
+  int arrow_x = sg_x + sg_w + 10;
   ArrowDir dir; int count;
   trend_arrows(s.trend, dir, count);
   int avail = PANEL_W - MARGIN - arrow_x;
@@ -436,19 +477,30 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
                 text_width(g, sg_txt, g_font, g_size), arrow_x, avail, count,
                 arrow_w, band_y, band_y + band_h);
 #endif
-  draw_arrows(g, arrow_x, gy + 4, arrow_w, gh - 8, dir, count, fg);
+  // Only beside a current number: an old one has no direction any more, and
+  // off the scale the flat arrow of "NONE" would read as steady.
+  if (s.sg >= SG_FLOOR_MGDL && s.sg <= SG_CEIL_MGDL)
+    draw_arrows(g, arrow_x, gy + 4, arrow_w, gh - 8, dir, count, fg);
 
   int unit_y = band_y + band_h + 2;
   draw_text(g, "mg/dL", MARGIN, unit_y, FONT_UNIT, COLOR_BLACK);
 
-  // While the reading is "---", show what it last WAS, bracketed and right
-  // aligned on the unit line. The brackets are doing real work: they mark the
-  // number as historical, so it can never be mistaken at a glance for a
-  // current reading. Shown whenever there is no reading, independently of the
-  // "No sensor data" banner, which only appears once the gap has repeated.
-  if (s.sg <= 0 && s.lastGoodSg > 0) {
-    char prev[12];
-    snprintf(prev, sizeof(prev), "[%d]", s.lastGoodSg);
+  // Right of the unit, when the reading was taken: its time, not an age,
+  // because an age on e-paper is wrong again a minute after the redraw. Once
+  // the figure is "---", the last value goes in front of it, small and in
+  // brackets. Past a day a clock time says nothing; the banner says how long.
+  char prev[24] = "";
+  if (!shown && s.lastGoodSg > 0) glucose_txt(s.lastGoodSg, true, prev, sizeof(prev));
+  const time_t now_utc = time(nullptr);
+  if (s.lastGoodSg > 0 && s.lastGoodAt && now_utc >= 1600000000 &&
+      now_utc - s.lastGoodAt < 24 * 3600) {
+    struct tm at;
+    local_tm(s.lastGoodAt, c.timezone, s.dstDelta, at);
+    size_t used = strlen(prev);
+    snprintf(prev + used, sizeof(prev) - used, "%s%02d:%02d", used ? " " : "",
+             at.tm_hour, at.tm_min);
+  }
+  if (prev[0]) {
     int pw = text_width(g, prev, FONT_UNIT);
     draw_text(g, prev, PANEL_W - MARGIN - pw, unit_y, FONT_UNIT, COLOR_BLACK);
   }
@@ -458,7 +510,7 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
 
   // With no alarm the bottom strip is free, so these two rows sit against
   // the bottom edge rather than floating under the separator - balancing the
-  // taller figure above, and keeping "Updated" in the same place it occupies
+  // taller figure above, and keeping "Screen updated" in the same place it occupies
   // on the alarm layout so the eye does not have to hunt for it.
   int row_a_h = font_height(g, FONT_VALUE);
   int row_b_h = font_height(g, FONT_LABEL);
@@ -496,27 +548,16 @@ void draw_main_screen(LovyanGFX &g, const State &s, const Config &c) {
   else                      snprintf(insulin_txt, sizeof(insulin_txt), "-- U");
   draw_kv_row(g, row_a_y, "Act. insulin", FONT_LABEL, insulin_txt, FONT_VALUE, COLOR_BLACK);
 
-  // The clock here is the moment THIS REFRESH happened, not the reading's
-  // own timestamp: "Updated 4 min ago | 09:55" means the reading was from
-  // 9:51 and the panel last redrew at 9:55. A timestamp that stops
-  // advancing is how you notice the device died.
+  // The moment THIS REFRESH happened; the reading's own time is beside the
+  // unit. A time here that stops advancing is how you notice the device died.
   int row_b_y = row_a_y + row_a_h + 6;
-  long age_s = reading_age_s(s);
-  if (age_s >= 0) {
+  char clock[8] = "--:--";
+  if (now_utc >= 1600000000) {
     struct tm tm_now;
-    local_tm(time(nullptr), c.timezone, s.dstDelta, tm_now);
-    char delta[24], clock[8], label[40];
-    age_txt(age_s, delta, sizeof(delta));
+    local_tm(now_utc, c.timezone, s.dstDelta, tm_now);
     snprintf(clock, sizeof(clock), "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
-    if (age_s < 60) snprintf(label, sizeof(label), "Updated now");
-    else            snprintf(label, sizeof(label), "Updated %s ago", delta);
-    // Both halves in the small font: at the larger size the clock is wide
-    // enough to squeeze the label past its truncation point, and the label
-    // is where the staleness lives.
-    draw_kv_row(g, row_b_y, label, FONT_LABEL, clock, FONT_LABEL, COLOR_BLACK);
-  } else {
-    draw_kv_row(g, row_b_y, "Updated", FONT_LABEL, "No data", FONT_LABEL, COLOR_BLACK);
   }
+  draw_kv_row(g, row_b_y, "Screen updated", FONT_LABEL, clock, FONT_LABEL, COLOR_BLACK);
 
   // --- Alarm / pump banner: the two bottom lines, in reverse -------------
   if (has_banner) {

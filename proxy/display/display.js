@@ -18,6 +18,8 @@ const FAIL_STREAK_SHOWN = 3;
 const STALE_READING_S = 20 * 60;
 const ALARM_RECENCY_S = 15 * 60;
 const ALARM_REPEAT_S = 5 * 60;
+const LAST_READING_BIG_S = 20 * 60;   // how long the last reading stands in, big and in brackets
+const SG_FLOOR_MGDL = 40, SG_CEIL_MGDL = 400;   // the sensor's scale; beyond it, "<40" and ">400"
 const HYPO_MGDL = 70;
 const HYPER_MGDL = 180;
 const TARGET_MGDL = 100;   // the pump's glucose target: a reference line on the trend, no rule uses it
@@ -152,6 +154,20 @@ function resolveAlarm(a, sg, t, seenBefore) {
   return { text: faultText(id), at, isAlarm: a.type === "ALARM", key: notificationKey(a) };
 }
 
+// A reading's own time, never later than the upload that carried it: with a
+// pump clock that runs ahead the upload is the honest limit. A stamp that is
+// too old is left alone. The display and the desktop do the same.
+function readingTime(stamp, lastUpdate) {
+  if (!stamp) return 0;
+  return lastUpdate ? Math.min(stamp, lastUpdate) : stamp;
+}
+
+function glucoseText(sg) {
+  if (sg < SG_FLOOR_MGDL) return "<" + SG_FLOOR_MGDL;
+  if (sg > SG_CEIL_MGDL) return ">" + SG_CEIL_MGDL;
+  return String(sg);
+}
+
 function parse(doc) {
   const have = get(doc, "conduitInRange") === true && get(doc, "conduitMedicalDeviceInRange") === true;
   const sg = get(doc, "lastSG", "sg");
@@ -172,6 +188,13 @@ function parse(doc) {
       const v = get(doc, k); return isNum(v) ? v : -1;
     }),
   };
+  // Off the sensor's scale CareLink sends no number, only a state. Kept as
+  // 39 or 401, so every rule sees a low or a high; written "<40", ">400".
+  const sgState = get(doc, "lastSG", "sensorState");
+  if (!s.sg && sgState === "SG_BELOW_40_MGDL") s.sg = SG_FLOOR_MGDL - 1;
+  if (!s.sg && sgState === "SG_ABOVE_400_MGDL") s.sg = SG_CEIL_MGDL + 1;
+  s.warmUp = sgState === "WARM_UP";
+  s.readingAt = readingTime(parseLocal(get(doc, "lastSG", "timestamp")), s.lastUpdate);
   if (have) {
     const num = (v) => (isNum(v) ? v : null);
     s.insulin = num(get(doc, "activeInsulin", "amount"));
@@ -318,7 +341,7 @@ async function pollOnce() {
       model.link = model.state.sg > 0 ? LINK.OK : LINK.NO_SENSOR;
       if (model.state.sg > 0) {
         model.lastGoodSg = model.state.sg;
-        if (model.state.lastUpdate) model.lastGoodAt = model.state.lastUpdate;
+        model.lastGoodAt = model.state.readingAt || model.state.lastUpdate;
       }
       // The 24-hour shares must add up to 100; while the phone is offline
       // CareLink sends timeInRange 0 with the others unchanged. Such a set is
@@ -330,6 +353,16 @@ async function pollOnce() {
       // blank the chart, and the window's own end keeps it honest.
       const t = await fetchTrend();
       if (t) model.trend = t;
+      // No reading now: the trend's newest may be one no poll here ever saw
+      // (it reached CareLink late, or this page just opened).
+      const tr = model.trend;
+      if (!model.state.sg && tr && tr.sg[tr.sg.length - 1]) {
+        const at = readingTime(tr.end, model.state.lastUpdate);
+        if (at > model.lastGoodAt) {
+          model.lastGoodSg = tr.sg[tr.sg.length - 1];
+          model.lastGoodAt = at;
+        }
+      }
       const ev = await fetchEvents();
       if (ev !== undefined) model.events = ev;
     }
@@ -342,6 +375,27 @@ async function pollOnce() {
 function age() {
   const s = model.state;
   return s && s.lastUpdate ? Math.max(0, now() - s.lastUpdate) : null;
+}
+
+// {text, value, old} of the big figure. With no current reading the last one
+// stands in for up to 20 minutes, in brackets; after that, or while a new
+// sensor warms up, "---" with value 0.
+function shown() {
+  const s = model.state;
+  if (s && model.link !== LINK.NO_PROXY && s.sg) return { text: glucoseText(s.sg), value: s.sg, old: false };
+  const gap = now() - model.lastGoodAt;
+  if (model.lastGoodSg && model.lastGoodAt && !(s && s.warmUp) && gap > -300 && gap < LAST_READING_BIG_S)
+    return { text: "[" + glucoseText(model.lastGoodSg) + "]", value: model.lastGoodSg, old: true };
+  return { text: "---", value: 0, old: false };
+}
+
+// Beside the unit: when the reading was taken, after its value in small
+// brackets once the figure is "---".
+function readingLabel() {
+  if (!model.lastGoodSg) return "";
+  const parts = shown().value ? [] : ["[" + glucoseText(model.lastGoodSg) + "]"];
+  if (model.lastGoodAt && now() - model.lastGoodAt < 24 * 3600) parts.push(hhmm(model.lastGoodAt));
+  return parts.join(" ");
 }
 
 function alarm() {
@@ -362,6 +416,8 @@ function banner() {
   // the last upload: the phone keeps uploading without one through a sensor
   // gap, so that age stayed under 5 minutes however long the gap lasted.
   // Past a day a clock time is ambiguous, so it says how long instead.
+  // Not while the bracketed figure and its time already say it.
+  if (model.link === LINK.NO_SENSOR && shown().old) return ["", null];
   if (model.link === LINK.NO_SENSOR && model.lastGoodAt) {
     const gap = Math.max(0, now() - model.lastGoodAt);
     return [LINK_TEXT[model.link] + (gap < 24 * 3600 ? " since " + hhmm(model.lastGoodAt) : " for " + ageText(gap)), "link"];
@@ -411,19 +467,23 @@ function draw() {
   const current = s !== null && model.link !== LINK.NO_PROXY;
   const sg = current ? s.sg : 0;
 
+  // An old value keeps its colour: a signal lost during a low is when it
+  // matters most. The arrow only beside a current number on the scale:
+  // elsewhere there is no direction, and the flat one would read as steady.
+  const big = shown();
   const reading = $("reading");
-  reading.classList.toggle("low", sg > 0 && sg < HYPO_MGDL);
-  reading.classList.toggle("high", sg > HYPER_MGDL);
-  setText("sg", sg ? String(sg) : "---");
-  setText("trend", sg ? ARROWS[s.trend] || ARROWS.NONE : "");
-  setText("prev", !sg && model.lastGoodSg ? "[" + model.lastGoodSg + "]" : "");
+  reading.classList.toggle("low", big.value > 0 && big.value < HYPO_MGDL);
+  reading.classList.toggle("high", big.value > HYPER_MGDL);
+  setText("sg", big.text);
+  setText("trend", sg >= SG_FLOOR_MGDL && sg <= SG_CEIL_MGDL ? ARROWS[s.trend] || ARROWS.NONE : "");
+  setText("prev", readingLabel());
 
   const [text, kind] = banner();
   const b = $("banner");
   b.hidden = !text;
   b.className = kind || "";
   b.textContent = text;
-  document.title = (sg ? sg + " " : "") + (text ? "⚠ " : "") + "CareLink display";
+  document.title = (big.value ? big.text + " " : "") + (text ? "⚠ " : "") + "CareLink display";
 
   const show = (v, f) => (current && v !== null && v !== undefined ? f(v) : "--");
   setText("insulin", show(s && s.insulin, (v) => v.toFixed(1) + " U"));
@@ -434,8 +494,6 @@ function draw() {
   setText("stats", current && st
     ? "24 h: " + st[0] + "% in range, " + st[1] + "% above, " + st[2] + "% below, average " + st[3] : "");
 
-  const ag = age();
-  setText("updated", ag === null ? "Updated: no data" : ag < 60 ? "Updated now" : "Updated " + ageText(ag) + " ago");
   setText("clock", hhmm(now()));
 
   // Debug panel.

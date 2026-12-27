@@ -15,6 +15,18 @@ the live page is part of the gateway.
 
 ## Display firmware
 
+### 0.22 — not released yet
+- With no current reading, the last one stays up big, in brackets
+  (*[132]*), for up to 20 minutes, readable from a distance; then *---* as
+  before. It is the newest CareLink has, also one the display itself missed
+  or that came in before it started.
+- The time the reading was taken, right of *mg/dL*. The bottom row is now
+  *Screen updated* and the time (was *Updated 4 min ago*).
+- *<40* and *>400* when the glucose is off the sensor's scale; these showed
+  as *---*, like a lost signal.
+- *No sensor data since* waits until the number in brackets is gone.
+- No trend arrow without a current reading.
+
 ### 0.21 — 2026-12-16
 - *Battery low - charge soon* is gone from the message strip: it stood
   there most of a day and looked like a pump alarm. A low display battery
@@ -91,6 +103,12 @@ the live page is part of the gateway.
 
 ## Gateway (Pi)
 
+### 1.3 — not released yet
+- Live page: the last reading in brackets, its time, *<40* and *>400*, as
+  on the display (0.22).
+- A "no data" entry right after a reading below 40 (or above 400) no longer
+  brings back the reading before it.
+
 ### 1.1 — 2026-12-14
 - Every answer carries the gateway's version (`X-Gateway-Version`); the
   live page shows it at the bottom, the desktop app under *About* and
@@ -133,6 +151,10 @@ the live page is part of the gateway.
   hotspots.
 
 ## Desktop app
+
+### 1.6 — not released yet
+- The last reading in brackets, its time, *<40* and *>400*, as on the
+  display (0.22).
 
 ### 1.5 — 2026-12-14
 - The gateway's version under *About* and in *Show proxy answer*.
