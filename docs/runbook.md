@@ -4,7 +4,8 @@ A set is one Raspberry Pi (the gateway: the proxy, holding the CareLink
 login) and one Core Ink display (holding no credential), installed in a
 patient's home. On site, work from the
 [installation checklist](home-installation-checklist.md); your own
-computer's needs are in [staging-setup.md](staging-setup.md).
+computer's needs are in [staging-setup.md](staging-setup.md). Moving a
+running gateway to a Pi 5: [migrate-pi5.md](migrate-pi5.md).
 
 ```
 sensor -> pump -(Bluetooth)-> patient's phone -> CareLink cloud
