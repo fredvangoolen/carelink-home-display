@@ -15,7 +15,7 @@ the live page is part of the gateway.
 
 ## Display firmware
 
-### 0.22 — not released yet
+### 0.22 — 2026-12-27
 - With no current reading, the last one stays up big, in brackets
   (*[132]*), for up to 20 minutes, readable from a distance; then *---* as
   before. It is the newest CareLink has, also one the display itself missed
@@ -103,7 +103,7 @@ the live page is part of the gateway.
 
 ## Gateway (Pi)
 
-### 1.3 — not released yet
+### 1.3 — 2026-12-27
 - Live page: the last reading in brackets, its time, *<40* and *>400*, as
   on the display (0.22).
 - A "no data" entry right after a reading below 40 (or above 400) no longer
@@ -152,7 +152,7 @@ the live page is part of the gateway.
 
 ## Desktop app
 
-### 1.6 — not released yet
+### 1.6 — 2026-12-27
 - The last reading in brackets, its time, *<40* and *>400*, as on the
   display (0.22).
 
