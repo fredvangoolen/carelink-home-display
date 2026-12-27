@@ -145,3 +145,9 @@ raw-*.db
 # age private keys (the history backup key): never in the repository
 *.key
 AGE-SECRET-KEY*
+# Housings with a real name on them (docs/drawings/name_housing.py); only the
+# two with the placeholder "Name" are in the repository
+CoreInk_*.3mf
+CoreInk_*.stl
+!docs/drawings/CoreInk_Name.3mf
+!docs/drawings/CoreInk_Name_front.3mf
